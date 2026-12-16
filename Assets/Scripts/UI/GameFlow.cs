@@ -46,6 +46,8 @@ namespace SiegeLines.UI
         public bool LastStarsImproved { get; private set; }
         /// <summary>Coins the last battle paid out (before any ad doubling).</summary>
         public int LastCoins { get; private set; }
+        /// <summary>Coin prize for clearing a weekly siege stage for the first time this week (0 otherwise).</summary>
+        public int LastWeeklyPrize { get; private set; }
 
         /// <summary>Delay between the last capture and the result screen, so the final pop is seen.</summary>
         public float ResultDelay = 1.1f;
@@ -342,6 +344,15 @@ namespace SiegeLines.UI
             if (Progress.DailyDone(today)) ShowToast("Already won today. Play again for fun!");
         }
 
+        /// <summary>Plays the next uncleared stage of this week's siege (or the last one again once all are cleared).</summary>
+        public void PlayWeekly()
+        {
+            var now = DateTime.Now;
+            int done = Progress.WeeklyStage(WeeklyEvent.WeekKey(now));
+            Play(WeeklyEvent.Stage(now, Mathf.Min(done + 1, WeeklyEvent.Stages)), tutorial: false);
+            if (done >= WeeklyEvent.Stages) ShowToast("All three stages cleared this week. Play again for fun!");
+        }
+
         /// <summary>What the result screen's "next" button does for the level just played.</summary>
         public void Continue()
         {
@@ -353,6 +364,12 @@ namespace SiegeLines.UI
                 PlayCampaign(l.campaign + 1);
             }
             else if (l.IsDaily) ShowMenu();
+            else if (l.IsWeekly)
+            {
+                if (Progress.WeeklyStage(WeeklyEvent.WeekKey(DateTime.Now)) >= l.eventStage && l.eventStage < WeeklyEvent.Stages) PlayWeekly();
+                else if (l.eventStage >= WeeklyEvent.Stages) ShowMenu();
+                else Restart();
+            }
             else PlayQuickBattle();
         }
 
@@ -412,7 +429,7 @@ namespace SiegeLines.UI
         {
             if (State != FlowState.Playing && State != FlowState.Paused) return;
             if (TutorialActive && m.PlayerWon) Settings.TutorialDone = true;
-            LastStars = 0; LastStarsImproved = false; LastCoins = 0;
+            LastStars = 0; LastStarsImproved = false; LastCoins = 0; LastWeeklyPrize = 0;
             int lost = Matches.Stats != null ? Matches.Stats.Lost : 0;
             bool firstClear = false;
             if (m.PlayerWon && CurrentLevel != null)
@@ -425,10 +442,16 @@ namespace SiegeLines.UI
                     LastStarsImproved = Progress.Record(CurrentLevel.campaign, LastStars);
                 }
                 if (CurrentLevel.IsDaily) Progress.RecordDaily(DateTime.Now);
+                if (CurrentLevel.IsWeekly)
+                {
+                    LastStars = Campaign.Stars(true, m.Elapsed, CurrentLevel.par, lost);
+                    LastWeeklyPrize = Progress.RecordWeekly(WeeklyEvent.WeekKey(DateTime.Now), CurrentLevel.eventStage)
+                        ? WeeklyEvent.Prizes[Mathf.Clamp(CurrentLevel.eventStage, 1, WeeklyEvent.Stages) - 1] : 0;
+                }
             }
             if (!TutorialActive && CurrentLevel != null)
             {
-                LastCoins = Wallet.RewardFor(m.PlayerWon, LastStars, CurrentLevel.IsCampaign, CurrentLevel.IsDaily, firstClear);
+                LastCoins = Wallet.RewardFor(m.PlayerWon, LastStars, CurrentLevel.IsCampaign, CurrentLevel.IsDaily, firstClear) + LastWeeklyPrize;
                 Wallet.Add(LastCoins);
             }
             Hud.OnMatchOver();

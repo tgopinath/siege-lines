@@ -117,7 +117,7 @@ namespace SiegeLines.UI
             var level = Flow.CurrentLevel;
             introTime = -1f;
             introGroup.alpha = 0f;
-            if (!tutorial && level != null && (level.IsCampaign || level.IsDaily))
+            if (!tutorial && level != null && (level.IsCampaign || level.IsDaily || level.IsWeekly))
             {
                 introTitle.text = level.name;
                 introSub.text = level.subtitle;
@@ -345,7 +345,7 @@ namespace SiegeLines.UI
             counters[1] = (counters[1].text, stats?.EnemiesDefeated ?? 0, "");
             counters[2] = (counters[2].text, stats?.TroopsSent ?? 0, "");
 
-            showStars = level != null && (level.IsCampaign || level.IsDaily);
+            showStars = level != null && (level.IsCampaign || level.IsDaily || level.IsWeekly);
             starsEarned = won ? Flow.LastStars : 0;
             improved = Flow.LastStarsImproved;
             starRow.gameObject.SetActive(showStars);
@@ -361,6 +361,7 @@ namespace SiegeLines.UI
                 if (tutorial) primaryLabel.text = "Start the campaign";
                 else if (level != null && level.IsCampaign) primaryLabel.text = level.campaign >= Campaign.Count ? "All levels" : $"Level {level.campaign + 1}";
                 else if (level != null && level.IsDaily) primaryLabel.text = "Back to menu";
+                else if (level != null && level.IsWeekly) primaryLabel.text = level.eventStage < WeeklyEvent.Stages ? $"Stage {level.eventStage + 1}" : "Back to menu";
                 else primaryLabel.text = "Next battle";
                 primaryAction = () => Flow.Continue();
                 secondaryLabel.text = "Replay";
@@ -371,10 +372,12 @@ namespace SiegeLines.UI
                 primaryLabel.text = "Try again";
                 primaryAction = () => Flow.Restart();
                 bool campaignish = level != null && (level.IsCampaign || level.IsDaily);
-                secondaryLabel.text = campaignish ? "All levels" : "New map";
+                bool weekly = level != null && level.IsWeekly;
+                secondaryLabel.text = weekly ? "Menu" : campaignish ? "All levels" : "New map";
                 secondaryAction = () =>
                 {
                     if (tutorial) Flow.PlayTutorial();
+                    else if (weekly) Flow.ShowMenu();
                     else if (campaignish) Flow.ShowLevels();
                     else Flow.PlayQuickBattle();
                 };

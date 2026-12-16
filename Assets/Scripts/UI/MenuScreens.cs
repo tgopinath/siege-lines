@@ -72,7 +72,7 @@ namespace SiegeLines.UI
     /// <summary>Main menu over a live AI-vs-AI battle: title, Play, difficulty, how to play, settings.</summary>
     public class MenuScreen : UiScreen
     {
-        Text playSub, dailyLabel, trophyBadge;
+        Text playSub, dailyLabel, weeklyLabel, trophyBadge;
         Button gift;
         RectTransform playButton;
         PressFeel playFeel;
@@ -106,7 +106,7 @@ namespace SiegeLines.UI
             playSub.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(900f, 56f), new Vector2(0.5f, 1f));
 
             // other ways to play
-            float w = (900f - 2 * 20f) / 3f;
+            float w = (900f - 3 * 20f) / 4f;
             Button Mode(string name, string label, Sprite icon, Color c, System.Action a, int i)
             {
                 var b = Ui.Button(name, block, "", c, a);
@@ -126,6 +126,8 @@ namespace SiegeLines.UI
             Mode("QuickBattle", "Quick battle", UiSprites.Sword(), Theme.Secondary, () => Flow.PlayQuickBattle(), 1);
             var daily = Mode("Daily", "Daily", UiSprites.Calendar(), Theme.Secondary, () => Flow.PlayDaily(), 2);
             dailyLabel = daily.transform.Find("Content/Label").GetComponent<Text>();
+            var weekly = Mode("Weekly", "Weekly", UiSprites.Trophy(), Theme.Secondary, () => Flow.PlayWeekly(), 3);
+            weeklyLabel = weekly.transform.Find("Content/Label").GetComponent<Text>();
 
             // bottom row: trophies, shop, how to play, settings
             float bw = (900f - 3 * 20f) / 4f;
@@ -182,6 +184,8 @@ namespace SiegeLines.UI
             trophyBadge.text = claimable.ToString();
             int streak = Progress.CurrentStreak(today);
             dailyLabel.text = Progress.DailyDone(today) ? $"Won · day {streak}" : streak > 0 ? $"Daily · day {streak}" : "Daily";
+            int stages = Progress.WeeklyStage(WeeklyEvent.WeekKey(today));
+            weeklyLabel.text = stages >= WeeklyEvent.Stages ? "Weekly done" : $"Weekly {stages}/{WeeklyEvent.Stages}";
         }
 
         protected override void Update()

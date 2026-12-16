@@ -13,7 +13,7 @@ You send troops from your bases along routes to capture neutral and enemy buildi
 | 5 | Levels and progression | Done: 100-level campaign (5 hand-made, 95 generated and checked for fairness), stars, level select, daily challenge, quick battle; 49 edit-mode + 43 play-mode tests pass |
 | 6 | Audio and visual effects | Done: synthesised SFX and music, vibration, themed scenery and weather, upgrade sparkle, confetti; 55 edit-mode + 50 play-mode tests pass |
 | 7 | Save/load and offline | Done: one checksummed save file with backup and atomic writes, PlayerPrefs migration, battle resume after the app closes, lifetime stats; no network use; 64 edit-mode + 55 play-mode tests pass |
-| 8 | Monetization | Done: coins, 7-day login reward, 16 trophies, cosmetics shop. **v1.0 ships without ads or purchases**; opt-in rewarded-ad spots are ready for a later version |
+| 8 | Monetization | Done: coins, 7-day login reward, 17 trophies, cosmetics shop. **v1.0 ships without ads or purchases**; opt-in rewarded-ad spots are ready for a later version |
 | 9 | Performance | Done: campaign baked at build time, daily built in the background, zero garbage in the battle loop (sim and AI), routes prebuilt per level, adaptive quality tiers, 60/30 fps policy |
 | 10 | Testing and APK | Release-ready except the build: v1.0.0, app icon, 64-bit, store screenshots, release guide (`Docs/RELEASE.md`); 77 edit-mode + 66 play-mode tests pass. **The APK needs Unity's Android Build Support module** |
 
@@ -22,6 +22,9 @@ You send troops from your bases along routes to capture neutral and enemy buildi
 - **Stars:** 1 for winning, 2 for winning within par (the reference run's time plus 30%), 3 for that without losing a building. The best result is kept.
 - **Daily challenge:** one shared map per calendar day, with a streak counter.
 - **Quick battle:** a fresh generated map at the difficulty set in Settings.
+- **Weekly siege:** three maps that change every Monday (worked out from the date, so offline and the same for everyone), harder each stage and played in order. The first clear of each stage that week pays a coin prize (60 / 90 / 150), and clearing all three counts towards the Weekly Champion trophy.
+
+Not built: new troop types and structure types (they need a balance pass across all 100 levels and the AI), online play, clans and tournaments (no server).
 
 ## Screens
 - **Menu:** Play (the first time, a short training battle; after that, the campaign from your next level), Levels, Quick battle, Daily, How to play, Settings. An AI-vs-AI battle plays behind it.

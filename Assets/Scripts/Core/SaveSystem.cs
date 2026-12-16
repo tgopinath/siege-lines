@@ -47,6 +47,9 @@ namespace SiegeLines.Core
         public string color = "blue";
         public string helmet = "basic";
         public int qualityTier;           // chosen by the performance governor for this device
+        // weekly siege
+        public int weeklyKey;             // yyyymmdd of the Monday the stages below belong to
+        public int weeklyStage;           // stages cleared that week, 0..3
     }
 
     [Serializable]
@@ -60,6 +63,7 @@ namespace SiegeLines.Core
         public int flawlessWins;          // won without losing a building
         public int quickWins;             // won in under a minute
         public int dailyWins;
+        public int weeklyClears;          // weekly sieges with all three stages cleared
     }
 
     /// <summary>The file on disk: the save as a JSON string plus its SHA-256, so damage is detected.</summary>

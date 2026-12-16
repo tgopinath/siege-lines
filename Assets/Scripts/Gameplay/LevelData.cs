@@ -42,15 +42,19 @@ namespace SiegeLines.Gameplay
         /// <summary>Attract-mode match behind the menu: AI on every side, no app-wide events or stats.</summary>
         public bool demo;
 
-        /// <summary>Campaign level number (1..100), 0 for quick battles, -1 for the daily challenge.</summary>
+        /// <summary>Campaign level number (1..100), 0 for quick battles, -1 for the daily challenge, -2 for the weekly siege.</summary>
         public int campaign;
+        /// <summary>Weekly siege stage (1..3), 0 otherwise.</summary>
+        public int eventStage;
+        public const int DailyCampaign = -1, WeeklyCampaign = -2;
         /// <summary>Seconds to beat for the second star (0 = not set; filled in by <see cref="Campaign"/>).</summary>
         public float par;
         /// <summary>Shown under the level name, e.g. the world.</summary>
         public string subtitle = "";
 
         public bool IsCampaign => campaign > 0;
-        public bool IsDaily => campaign < 0;
+        public bool IsDaily => campaign == DailyCampaign;
+        public bool IsWeekly => campaign == WeeklyCampaign;
 
         /// <summary>Deep copy, so a match never edits the cached definition.</summary>
         public LevelData Clone()

@@ -61,6 +61,22 @@ namespace SiegeLines.Core
             return true;
         }
 
+        // ───────────────────────────── weekly siege ─────────────────────────────
+        /// <summary>Stages of the weekly siege cleared in the week of <paramref name="weekKey"/>.</summary>
+        public static int WeeklyStage(int weekKey) => D.weeklyKey == weekKey ? D.weeklyStage : 0;
+
+        /// <summary>Records a won stage. True only the first time that stage is cleared that week (stages go in order).</summary>
+        public static bool RecordWeekly(int weekKey, int stage)
+        {
+            if (D.weeklyKey != weekKey) { D.weeklyKey = weekKey; D.weeklyStage = 0; }
+            if (stage != D.weeklyStage + 1) return false;
+            D.weeklyStage = stage;
+            if (stage >= 3) D.stats.weeklyClears++;
+            Save();
+            Changed?.Invoke();
+            return true;
+        }
+
         // ───────────────────────────── daily ─────────────────────────────
 
         public static int DailyStreak => D.dailyStreak;
@@ -119,6 +135,7 @@ namespace SiegeLines.Core
             var d = D;
             d.stars = "";
             d.dailyLast = d.dailyStreak = d.dailyBest = 0;
+            d.weeklyKey = d.weeklyStage = 0;
             d.stats = new LifetimeStats();
             Save();
         }

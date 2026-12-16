@@ -109,6 +109,7 @@ namespace SiegeLines.Core
             new Def { Title = "Across the Dunes", Description = "Finish world 2", Target = 17, Reward = 120, Progress = () => Cleared(18, 34) },
             new Def { Title = "Conqueror", Description = "Finish the campaign", Target = 1, Reward = 500, Progress = () => Progress.CampaignComplete ? 1 : 0 },
             new Def { Title = "Daily Habit", Description = "Win 7 daily challenges", Target = 7, Reward = 120, Progress = () => Progress.Lifetime.dailyWins },
+            new Def { Title = "Weekly Champion", Description = "Clear all three stages of a weekly siege", Target = 1, Reward = 150, Progress = () => Progress.Lifetime.weeklyClears },
         };
 
         public static event Action<int> Unlocked;
