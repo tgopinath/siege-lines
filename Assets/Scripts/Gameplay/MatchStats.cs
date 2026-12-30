@@ -55,8 +55,9 @@ namespace SiegeLines.Gameplay
 
         void OnTowerFired(Building t, Squad s)
         {
-            if (t.Owner == me) EnemiesDefeated++;
-            else if (s.Owner == me) TroopsLost++;
+            int k = match.LastShotKills;
+            if (t.Owner == me) EnemiesDefeated += k;
+            else if (s.Owner == me) TroopsLost += k;
         }
 
         void OnClashed(Vector2 at, int a, int b, int k)

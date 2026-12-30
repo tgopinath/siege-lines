@@ -23,11 +23,17 @@ namespace SiegeLines.Gameplay
         Camera cam;
 
         // soldiers
-        Mesh soldierMesh, playerSoldierMesh;
-        readonly Matrix4x4[][] batches = new Matrix4x4[Owners.Max][];
-        readonly int[] batchCounts = new int[Owners.Max];
+        const int Kinds = TroopStats.KindCount;
+        readonly Mesh[] soldierMesh = new Mesh[Kinds], playerSoldierMesh = new Mesh[Kinds];
+        // one instanced batch per owner and troop kind
+        readonly Matrix4x4[][] batches = new Matrix4x4[Owners.Max * Kinds][];
+        readonly int[] batchCounts = new int[Owners.Max * Kinds];
         const int BatchSize = 1023;
         const float SoldierScale = 0.22f;
+        static readonly float[] KindScale = { 0.22f, 0.21f, 0.24f, 0.44f };
+        static readonly Vector2[] RamFormation = { Vector2.zero };
+        /// <summary>Soldiers (rams count as one each) drawn last frame, per troop kind (tests).</summary>
+        public readonly int[] KindsDrawnLastFrame = new int[Kinds];
         static readonly Vector2[] Formation =
         {
             new Vector2(0f, 0f), new Vector2(-0.13f, -0.12f), new Vector2(0.13f, -0.12f),
@@ -46,9 +52,12 @@ namespace SiegeLines.Gameplay
             cam = camera;
             mpb = new MaterialPropertyBlock();
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            soldierMesh = ArtFactory.Soldier();
-            playerSoldierMesh = ArtFactory.Soldier(Cosmetics.HelmetSkin); // the helmet bought in the shop
-            for (int i = 0; i < Owners.Max; i++) batches[i] = new Matrix4x4[BatchSize];
+            for (int k = 0; k < Kinds; k++)
+            {
+                soldierMesh[k] = ArtFactory.Soldier(0, (TroopKind)k);
+                playerSoldierMesh[k] = ArtFactory.Soldier(Cosmetics.HelmetSkin, (TroopKind)k); // the helmet bought in the shop
+            }
+            for (int i = 0; i < batches.Length; i++) batches[i] = new Matrix4x4[BatchSize];
 
             world = new GameObject("World").transform;
             world.SetParent(transform, false);
@@ -146,11 +155,46 @@ namespace SiegeLines.Gameplay
             v.Label = tm;
             v.ShownTroops = -1;
 
+            if (b.AuraRadius > 0f)
+            {
+                // the bastion's shield ring: shows exactly which neighbours it protects (hidden while neutral)
+                var aura = NewRenderer("Aura", root, AuraRing, Materials.NewUnlit(Color.white));
+                aura.transform.localPosition = new Vector3(0, 0.03f, 0);
+                aura.transform.localScale = Vector3.one * b.AuraRadius;
+                aura.shadowCastingMode = ShadowCastingMode.Off;
+                aura.receiveShadows = false;
+                v.Aura = aura;
+            }
+
             ApplyColor(v, b, 0f);
             return v;
         }
 
-        static float LabelHeight(BuildingType t) => t == BuildingType.Tower ? 2.1f : t == BuildingType.Headquarters ? 1.9f : 1.55f;
+        static Mesh auraRing;
+        static Mesh AuraRing
+        {
+            get
+            {
+                if (auraRing != null) return auraRing;
+                var mb = new MeshBuilder();
+                mb.AddRing(Vector3.zero, 0.955f, 1f, 72, Color.white);
+                auraRing = mb.ToMesh("AuraRing");
+                return auraRing;
+            }
+        }
+
+        public static float LabelHeight(BuildingType t)
+        {
+            switch (t)
+            {
+                case BuildingType.Tower: return 2.1f;
+                case BuildingType.Beacon: return 2.25f;
+                case BuildingType.Headquarters: return 1.9f;
+                case BuildingType.Ballista: return 1.35f;
+                case BuildingType.Bastion: return 1.6f;
+                default: return 1.55f;
+            }
+        }
 
         MeshRenderer NewRenderer(string name, Transform parent, Mesh mesh, Material mat)
         {
@@ -199,13 +243,15 @@ namespace SiegeLines.Gameplay
         {
             var go = tracerPool.Get();
             var lr = go.GetComponent<LineRenderer>();
-            var from = new Vector3(t.Position.x, t.Type == BuildingType.Tower ? 1.55f : 1.2f, t.Position.y);
+            bool bolt = t.Type == BuildingType.Ballista;
+            var from = new Vector3(t.Position.x, t.Type == BuildingType.Tower ? 1.55f : bolt ? 0.8f : 1.2f, t.Position.y);
             var p = s.Position;
             lr.SetPosition(0, from);
             lr.SetPosition(1, new Vector3(p.x, 0.25f, p.y));
             var c = Color.Lerp(Owners.ColorOf(t.Owner), Color.white, 0.55f);
-            lr.startColor = c; lr.endColor = new Color(1f, 1f, 0.85f, 1f);
-            tracers.Add(new Tracer { lr = lr, life = 0.14f });
+            lr.startColor = c; lr.endColor = bolt ? new Color(0.55f, 0.36f, 0.22f, 1f) : new Color(1f, 1f, 0.85f, 1f);
+            lr.widthMultiplier = bolt ? 2.2f : 1f; // ballista bolts are heavy
+            tracers.Add(new Tracer { lr = lr, life = bolt ? 0.2f : 0.14f });
         }
 
         GameObject CreateTracer()
@@ -251,6 +297,19 @@ namespace SiegeLines.Gameplay
                 }
                 v.Label.color = b.Owner == Owners.Neutral ? new Color(0.25f, 0.25f, 0.25f) : Color.Lerp(Owners.ColorOf(b.Owner), Color.black, 0.35f);
                 v.Label.transform.rotation = face;
+
+                if (v.Aura != null)
+                {
+                    bool on = b.Owner != Owners.Neutral;
+                    if (v.Aura.gameObject.activeSelf != on) v.Aura.gameObject.SetActive(on);
+                    if (on)
+                    {
+                        var ac = Owners.ColorOf(b.Owner);
+                        mpb.Clear();
+                        mpb.SetColor(Materials.ColorProperty, new Color(ac.r, ac.g, ac.b, 0.55f + 0.2f * Mathf.Sin(Time.time * 2.5f)));
+                        v.Aura.SetPropertyBlock(mpb);
+                    }
+                }
             }
 
             for (int i = tracers.Count - 1; i >= 0; i--)
@@ -270,7 +329,8 @@ namespace SiegeLines.Gameplay
 
         void DrawSoldiers()
         {
-            for (int o = 0; o < Owners.Max; o++) batchCounts[o] = 0;
+            for (int i = 0; i < batchCounts.Length; i++) batchCounts[i] = 0;
+            for (int k = 0; k < Kinds; k++) KindsDrawnLastFrame[k] = 0;
             int total = 0;
             float time = Time.time;
             foreach (var s in Match.Squads)
@@ -279,27 +339,33 @@ namespace SiegeLines.Gameplay
                 Vector2 side = new Vector2(dir.y, -dir.x);
                 Quaternion rot = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
                 Vector2 c = s.Position;
-                int n = Mathf.Min(s.Count, Formation.Length);
+                int kind = (int)s.Kind;
+                var formation = s.Kind == TroopKind.Ram ? RamFormation : Formation;
+                float scale = KindScale[kind];
+                float bobSpeed = s.Kind == TroopKind.Runner ? 18f : s.Kind == TroopKind.Ram ? 6f : 11f;
+                int n = Mathf.Min(s.Count, formation.Length);
                 for (int k = 0; k < n; k++)
                 {
-                    Vector2 f = Formation[k];
+                    Vector2 f = formation[k];
                     Vector2 p = c + side * f.x + dir * f.y;
-                    float bob = Mathf.Abs(Mathf.Sin(time * 11f + s.Id * 1.7f + k)) * 0.035f;
-                    int o = s.Owner;
-                    if (batchCounts[o] == BatchSize) Flush(o);
-                    batches[o][batchCounts[o]++] = Matrix4x4.TRS(new Vector3(p.x, bob, p.y), rot, Vector3.one * SoldierScale);
+                    float bob = Mathf.Abs(Mathf.Sin(time * bobSpeed + s.Id * 1.7f + k)) * (s.Kind == TroopKind.Ram ? 0.012f : 0.035f);
+                    int slot = s.Owner * Kinds + kind;
+                    if (batchCounts[slot] == BatchSize) Flush(slot);
+                    batches[slot][batchCounts[slot]++] = Matrix4x4.TRS(new Vector3(p.x, bob, p.y), rot, Vector3.one * scale);
                     total++;
+                    KindsDrawnLastFrame[kind]++;
                 }
             }
-            for (int o = 0; o < Owners.Max; o++) if (batchCounts[o] > 0) Flush(o);
+            for (int i = 0; i < batchCounts.Length; i++) if (batchCounts[i] > 0) Flush(i);
             SoldiersDrawnLastFrame = total;
         }
 
-        void Flush(int owner)
+        void Flush(int slot)
         {
+            int owner = slot / Kinds, kind = slot % Kinds;
             var rp = new RenderParams(Materials.ForOwner(owner)) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
-            Graphics.RenderMeshInstanced(rp, owner == Owners.Player ? playerSoldierMesh : soldierMesh, 0, batches[owner], batchCounts[owner]);
-            batchCounts[owner] = 0;
+            Graphics.RenderMeshInstanced(rp, owner == Owners.Player ? playerSoldierMesh[kind] : soldierMesh[kind], 0, batches[slot], batchCounts[slot]);
+            batchCounts[slot] = 0;
         }
 
         /// <summary>Building whose pad is under a ground point, or -1. Generous radius for fingers.</summary>
@@ -324,6 +390,8 @@ namespace SiegeLines.Gameplay
         public MeshRenderer Body;
         public MeshFilter BodyFilter;
         public MeshRenderer Ring;
+        /// <summary>Bastion shield ring (null for other buildings).</summary>
+        public MeshRenderer Aura;
         public TextMesh Label;
         public int ShownTroops, ShownOwner, ShownLevel;
         public float Pop, Flash;

@@ -17,6 +17,8 @@ namespace SiegeLines.Gameplay
         public float SendFraction = 0.5f;
         /// <summary>Show the send-range ring while a building is held (a setting).</summary>
         public bool ShowRange = true;
+        /// <summary>Troop kind the next drags send (picked in the HUD once a kind is unlocked).</summary>
+        public TroopKind SendKind = TroopKind.Infantry;
         public const float DoubleTapTime = 0.35f;
         const float DragThreshold = 0.35f; // world units before a press counts as a drag
 
@@ -149,7 +151,7 @@ namespace SiegeLines.Gameplay
                 foreach (var s in sources)
                 {
                     if (s == target) continue;
-                    if (match.Send(player, s, target, SendFraction, out int sent) == SendResult.Ok) total += sent;
+                    if (match.Send(player, s, target, SendFraction, out int sent, SendKind) == SendResult.Ok) total += sent;
                 }
                 if (total > 0) Sent?.Invoke(sources, target, total);
                 else
@@ -202,7 +204,7 @@ namespace SiegeLines.Gameplay
             if (target >= 0)
             {
                 bool reachable = false;
-                foreach (var s in sources) if (s != target && Match.InRange(match.Get(s), match.Get(target))) { reachable = true; break; }
+                foreach (var s in sources) if (s != target && Match.CanReach(match.Get(s), match.Get(target))) { reachable = true; break; }
                 view.SetHighlight(target, reachable ? new Color(1f, 0.95f, 0.6f) : new Color(1f, 0.3f, 0.3f), true);
             }
         }
@@ -215,7 +217,7 @@ namespace SiegeLines.Gameplay
             if (pressing)
             {
                 // how far each selected building can send
-                if (ShowRange) foreach (var s in sources) ShowRangeRing(ringsUsed++, match.Get(s).Position);
+                if (ShowRange) foreach (var s in sources) ShowRangeRing(ringsUsed++, match.Get(s).Position, match.Get(s).SendRange);
             }
             if (pressing && dragged)
             {
@@ -224,7 +226,7 @@ namespace SiegeLines.Gameplay
                 {
                     if (s == target) continue;
                     var from = match.Get(s);
-                    bool ok = target < 0 || Match.InRange(from, match.Get(target));
+                    bool ok = target < 0 || Match.CanReach(from, match.Get(target));
                     var lr = Line(used++);
                     Vector2 a = from.Position;
                     if ((end - a).sqrMagnitude < 1e-4f) { lr.gameObject.SetActive(false); continue; }
@@ -256,7 +258,7 @@ namespace SiegeLines.Gameplay
         Material rangeRingMat;
         public int VisibleRangeRings { get { int n = 0; foreach (var r in rings) if (r.activeSelf) n++; return n; } }
 
-        void ShowRangeRing(int i, Vector2 at)
+        void ShowRangeRing(int i, Vector2 at, float range)
         {
             while (rings.Count <= i)
             {
@@ -278,6 +280,7 @@ namespace SiegeLines.Gameplay
                 rings.Add(go);
             }
             rings[i].transform.position = new Vector3(at.x, 0.04f, at.y);
+            rings[i].transform.localScale = Vector3.one * (range / GameConfig.LinkRange); // beacons reach farther
             rings[i].SetActive(true);
         }
 

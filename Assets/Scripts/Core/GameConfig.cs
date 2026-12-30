@@ -31,7 +31,43 @@ namespace SiegeLines.Core
         public static string NameOf(int owner) => names[Mathf.Clamp(owner, 0, Max - 1)];
     }
 
-    public enum BuildingType { Barracks = 0, Factory = 1, Tower = 2, Headquarters = 3 }
+    /// <summary>
+    /// Building kinds. New kinds are only ever appended, so level files and saved battles keep their numbers.
+    /// Ballista, Bastion and Beacon unlock through the campaign (<see cref="Unlocks"/>).
+    /// </summary>
+    public enum BuildingType { Barracks = 0, Factory = 1, Tower = 2, Headquarters = 3, Ballista = 4, Bastion = 5, Beacon = 6 }
+
+    /// <summary>What a marching column is made of. The player picks one per send; the AI picks per attack.</summary>
+    public enum TroopKind { Infantry = 0, Runner = 1, Shield = 2, Ram = 3 }
+
+    /// <summary>
+    /// Skills of each troop kind, as multipliers on the plain infantryman (all 1):
+    ///  • Runner: 1.6× speed, but light: 0.7 in field clashes and 0.8 against buildings.
+    ///  • Shield: 0.7× speed, 1.5 in field clashes, and tower/ballista shots do half damage.
+    ///  • Ram: 0.6× speed, 0.5 in field clashes, 1.25 against buildings and ignores fortification
+    ///    (tower/HQ/bastion defence above 1 and the bastion's shield have no effect on it).
+    /// </summary>
+    public struct TroopStats
+    {
+        public float speed;        // × GameConfig.TroopSpeed
+        public float clash;        // strength per troop when columns meet on the field
+        public float siege;        // damage per troop against a building (before defence)
+        public float shotDamage;   // × damage taken from tower and ballista shots
+        public bool ignoresFort;   // defence is capped at 1 (no tower/HQ/bastion bonus)
+
+        public static TroopStats For(TroopKind k)
+        {
+            switch (k)
+            {
+                case TroopKind.Runner: return new TroopStats { speed = 1.6f, clash = 0.7f, siege = 0.8f, shotDamage = 1f, ignoresFort = false };
+                case TroopKind.Shield: return new TroopStats { speed = 0.7f, clash = 1.5f, siege = 1f, shotDamage = 0.5f, ignoresFort = false };
+                case TroopKind.Ram: return new TroopStats { speed = 0.6f, clash = 0.5f, siege = 1.25f, shotDamage = 1f, ignoresFort = true };
+                default: return new TroopStats { speed = 1f, clash = 1f, siege = 1f, shotDamage = 1f, ignoresFort = false };
+            }
+        }
+
+        public const int KindCount = 4;
+    }
 
     public enum Difficulty { Easy = 0, Medium = 1, Hard = 2 }
 
@@ -47,11 +83,32 @@ namespace SiegeLines.Core
         public float defense;      // incoming enemy troops are divided by this
         public float fireRate;     // shots per second at passing enemy squads (0 = none)
         public float fireRange;
+        public int shotDamage;     // troops each shot removes (1 for towers and HQs)
+        public float auraRadius;   // bastion: own buildings this close get auraDefense (0 = none)
+        public float auraDefense;
+        public float sendRange;    // × GameConfig.LinkRange for sends that start here
+        public float sendSpeed;    // × speed of troops that leave from here
 
         public static BuildingStats For(BuildingType t)
         {
+            var s = Base(t);
+            if (s.shotDamage == 0) s.shotDamage = 1;
+            if (s.sendRange == 0f) s.sendRange = 1f;
+            if (s.sendSpeed == 0f) s.sendSpeed = 1f;
+            if (s.auraDefense == 0f) s.auraDefense = 1f;
+            return s;
+        }
+
+        static BuildingStats Base(BuildingType t)
+        {
             switch (t)
             {
+                // long-range bolt thrower: slow, but hits from far away and takes two troops per bolt
+                case BuildingType.Ballista:     return new BuildingStats { production = 0.4f, capacity = 25, defense = 1.2f,  fireRate = 0.5f, fireRange = 3.8f, shotDamage = 2 };
+                // shield wall: tough itself, and own buildings nearby defend 30% better
+                case BuildingType.Bastion:      return new BuildingStats { production = 0.6f, capacity = 35, defense = 1.6f,  fireRate = 0f,   fireRange = 0f, auraRadius = 2.9f, auraDefense = 1.3f };
+                // signal beacon: sends reach 35% farther and its troops march 40% faster
+                case BuildingType.Beacon:       return new BuildingStats { production = 0.8f, capacity = 30, defense = 0.9f,  fireRate = 0f,   fireRange = 0f, sendRange = 1.35f, sendSpeed = 1.4f };
                 case BuildingType.Factory:      return new BuildingStats { production = 1.8f, capacity = 30, defense = 0.85f, fireRate = 0f,   fireRange = 0f };
                 case BuildingType.Tower:        return new BuildingStats { production = 0.5f, capacity = 30, defense = 1.5f,  fireRate = 1.2f, fireRange = 2.6f };
                 case BuildingType.Headquarters: return new BuildingStats { production = 1.4f, capacity = 80, defense = 1.3f,  fireRate = 0.6f, fireRange = 2.2f };

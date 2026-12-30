@@ -10,7 +10,7 @@ namespace SiegeLines.Core
     [Serializable]
     public class SaveData
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public int version = CurrentVersion;
         public long savedAtUnix;
 
@@ -50,6 +50,9 @@ namespace SiegeLines.Core
         // weekly siege
         public int weeklyKey;             // yyyymmdd of the Monday the stages below belong to
         public int weeklyStage;           // stages cleared that week, 0..3
+        // v3: new structure and troop types. What is unlocked comes from campaign progress;
+        // this only remembers which intro cards were shown (one digit per Unlocks.Feature).
+        public string intros = "";
     }
 
     [Serializable]
@@ -185,6 +188,13 @@ namespace SiegeLines.Core
                 if (string.IsNullOrEmpty(d.color)) d.color = "blue";
                 if (string.IsNullOrEmpty(d.helmet)) d.helmet = "basic";
                 if (d.trophies == null) d.trophies = "";
+            }
+            if (d.intros == null) d.intros = "";
+            if (d.version < 3)
+            {
+                // v2 → v3: structures and troop types arrived. Unlocks follow the stars already earned,
+                // so nothing to convert; the intro cards for anything already unlocked show once in the next battle.
+                d.intros = "";
             }
             if (d.version < SaveData.CurrentVersion) { d.version = SaveData.CurrentVersion; dirty = true; }
         }

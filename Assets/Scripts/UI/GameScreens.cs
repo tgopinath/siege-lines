@@ -27,6 +27,25 @@ namespace SiegeLines.UI
         public const float IntroSeconds = 3f;
         public bool IntroVisible => introGroup != null && introGroup.alpha > 0.01f;
 
+        // troop-type picker (shown once a kind beyond infantry is unlocked)
+        RectTransform kindBar, kindRow;
+        readonly Button[] kindButtons = new Button[TroopStats.KindCount];
+        int kindMask = 1;
+        public TroopKind SelectedKind { get; private set; }
+        public bool KindBarVisible => kindBar != null && kindBar.gameObject.activeSelf;
+        public static readonly string[] KindNames = { "Foot", "Runner", "Shield", "Ram" };
+
+        // "new!" card the first time a structure or troop kind shows up
+        CanvasGroup unlockGroup;
+        Text unlockTag, unlockTitle, unlockBody;
+        Image unlockIcon;
+        readonly List<Feature> introQueue = new List<Feature>();
+        float unlockTime = -1f;
+        /// <summary>Seconds an unlock card stays before the next one (or before it closes) if not dismissed.</summary>
+        public const float UnlockSeconds = 14f;
+        public Feature? ShownUnlock { get; private set; }
+        public int PendingUnlocks => introQueue.Count;
+
         protected override void Build()
         {
             var top = Ui.Image("TopShade", Root, UiSprites.Gradient(0f, 0.55f), Theme.Ink);
@@ -79,6 +98,39 @@ namespace SiegeLines.UI
                 if (Flow.Matches.Controls != null) Flow.Matches.Controls.SendFraction = Settings.SendFraction;
             }, new Vector2(0f, -58f), 860f, 130f, Theme.Body);
 
+            // troop type picker, above the send amount
+            kindBar = Ui.Rect("KindBar", Safe);
+            kindBar.Place(new Vector2(0.5f, 0f), new Vector2(0f, 252f), new Vector2(980f, 190f), new Vector2(0.5f, 0f));
+            var kindLabel = Ui.Label("KindLabel", kindBar, "TROOP TYPE", Theme.Tiny, Theme.TextDim);
+            kindLabel.rectTransform.Place(new Vector2(0.5f, 1f), Vector2.zero, new Vector2(980f, 50f), new Vector2(0.5f, 1f));
+            kindRow = Ui.Rect("KindChips", kindBar);
+            kindRow.Place(new Vector2(0.5f, 1f), new Vector2(0f, -56f), new Vector2(860f, 130f), new Vector2(0.5f, 1f));
+            for (int k = 0; k < kindButtons.Length; k++)
+            {
+                var kind = (TroopKind)k;
+                kindButtons[k] = Ui.Button("Kind." + KindNames[k], kindRow, KindNames[k], Theme.Neutral, () => PickKind(kind), UiSprites.Kind(kind), Theme.Tiny);
+            }
+            kindBar.gameObject.SetActive(false);
+
+            // unlock card: what a new structure or troop type does, the first time it appears
+            var card = Ui.Panel("UnlockCard", Safe, new Color(0.06f, 0.08f, 0.16f, 0.94f), 40);
+            card.raycastTarget = false;
+            card.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, -196f), new Vector2(960f, 500f), new Vector2(0.5f, 1f));
+            unlockGroup = Ui.Group(card.gameObject);
+            var badge = Ui.Image("UnlockBadge", card.transform, UiSprites.Circle(), Theme.Primary);
+            badge.rectTransform.Place(new Vector2(0f, 1f), new Vector2(34f, -40f), new Vector2(150f, 150f), new Vector2(0f, 1f));
+            unlockIcon = Ui.Image("UnlockIcon", badge.transform, UiSprites.Ballista(), Theme.Ink);
+            unlockIcon.rectTransform.Fill(26, 26, 26, 26);
+            unlockTag = Ui.Label("UnlockTag", card.transform, "", Theme.Tiny, Theme.Gold, TextAnchor.MiddleLeft);
+            unlockTag.rectTransform.Place(new Vector2(0f, 1f), new Vector2(210f, -28f), new Vector2(720f, 44f), new Vector2(0f, 1f));
+            unlockTitle = Ui.Label("UnlockTitle", card.transform, "", Theme.H2, Theme.Text, TextAnchor.MiddleLeft);
+            unlockTitle.rectTransform.Place(new Vector2(0f, 1f), new Vector2(210f, -70f), new Vector2(720f, 80f), new Vector2(0f, 1f));
+            unlockBody = Ui.Label("UnlockBody", card.transform, "", Theme.Small, Theme.TextDim, TextAnchor.UpperLeft, bold: false);
+            unlockBody.rectTransform.Place(new Vector2(0f, 1f), new Vector2(210f, -158f), new Vector2(720f, 200f), new Vector2(0f, 1f));
+            var gotIt = Ui.Button("UnlockGotIt", card.transform, "Got it", Theme.Primary, NextUnlock, fontSize: Theme.Small);
+            ((RectTransform)gotIt.transform).Place(new Vector2(1f, 0f), new Vector2(-30f, 24f), new Vector2(260f, 110f), new Vector2(1f, 0f));
+            HideUnlockCard();
+
             // level intro card
             var intro = Ui.Panel("Intro", Safe, new Color(0.06f, 0.08f, 0.16f, 0.9f), 40);
             intro.raycastTarget = false;
@@ -113,6 +165,7 @@ namespace SiegeLines.UI
             if (boundControls != null) boundControls.Rejected += OnRejected;
             RefreshSend();
             if (tutorial) Tutorial.Begin(Flow.Matches); else Tutorial.End(markDone: false);
+            BindKinds(tutorial);
 
             var level = Flow.CurrentLevel;
             introTime = -1f;
@@ -127,7 +180,88 @@ namespace SiegeLines.UI
             }
         }
 
-        public void OnMatchOver() => Tutorial.End(markDone: false);
+        public void OnMatchOver()
+        {
+            Tutorial.End(markDone: false);
+            introQueue.Clear();
+            HideUnlockCard();
+        }
+
+        // ───────────────────────────── troop kinds ─────────────────────────────
+
+        /// <summary>Shows the kinds the player has unlocked (none in the tutorial) and queues intro cards for anything new.</summary>
+        void BindKinds(bool tutorial)
+        {
+            var m = Flow.Matches.Match;
+            var level = Flow.CurrentLevel;
+            int tier = level != null ? level.tier : 0;
+            kindMask = tutorial ? 1 : Unlocks.KindMask(Unlocks.PlayerTierFor(tier));
+            int visible = 0;
+            for (int k = 0; k < kindButtons.Length; k++) if (Unlocks.HasKind(kindMask, (TroopKind)k)) visible++;
+            float gap = 18f, w = (860f - gap * (visible - 1)) / Mathf.Max(1, visible);
+            int slot = 0;
+            for (int k = 0; k < kindButtons.Length; k++)
+            {
+                bool on = Unlocks.HasKind(kindMask, (TroopKind)k);
+                kindButtons[k].gameObject.SetActive(on);
+                if (!on) continue;
+                ((RectTransform)kindButtons[k].transform).Place(new Vector2(0f, 0.5f), new Vector2(slot * (w + gap), 0f), new Vector2(w, 130f), new Vector2(0f, 0.5f));
+                slot++;
+            }
+            kindBar.gameObject.SetActive(visible > 1);
+            PickKind(TroopKind.Infantry);
+
+            introQueue.Clear();
+            HideUnlockCard();
+            if (!tutorial && m != null && !m.Level.demo)
+            {
+                var types = new List<BuildingType>();
+                foreach (var b in m.Buildings) types.Add(b.Type);
+                introQueue.AddRange(Unlocks.PendingIntros(types, kindMask));
+            }
+        }
+
+        public void PickKind(TroopKind kind)
+        {
+            if (!Unlocks.HasKind(kindMask, kind)) kind = TroopKind.Infantry;
+            SelectedKind = kind;
+            if (Flow.Matches.Controls != null) Flow.Matches.Controls.SendKind = kind;
+            for (int k = 0; k < kindButtons.Length; k++)
+                ((Image)kindButtons[k].targetGraphic).color = k == (int)kind ? Theme.Primary : Theme.Neutral;
+        }
+
+        // ───────────────────────────── unlock cards ─────────────────────────────
+
+        void ShowUnlock(Feature f)
+        {
+            var info = Unlocks.InfoOf(f);
+            ShownUnlock = f;
+            unlockTag.text = info.structure ? "NEW STRUCTURE" : "NEW TROOPS";
+            unlockTitle.text = info.title;
+            unlockBody.text = info.body;
+            unlockIcon.sprite = UiSprites.FeatureIcon(f);
+            unlockGroup.alpha = 1f;
+            unlockGroup.blocksRaycasts = true;
+            unlockGroup.interactable = true;
+            unlockTime = 0f;
+            Unlocks.MarkSeen(f); // shown once, even if the battle is left straight away
+        }
+
+        void HideUnlockCard()
+        {
+            ShownUnlock = null;
+            unlockTime = -1f;
+            unlockGroup.alpha = 0f;
+            unlockGroup.blocksRaycasts = false;
+            unlockGroup.interactable = false;
+        }
+
+        /// <summary>"Got it": the next new thing, or close the card.</summary>
+        public void NextUnlock()
+        {
+            HideUnlockCard();
+            if (introQueue.Count > 0) { var f = introQueue[0]; introQueue.RemoveAt(0); ShowUnlock(f); }
+        }
 
         void OnRejected(SendResult r)
         {
@@ -150,6 +284,14 @@ namespace SiegeLines.UI
                 float a = Mathf.Clamp01(introTime / 0.25f) * Mathf.Clamp01((IntroSeconds - introTime) / 0.4f);
                 introGroup.alpha = a;
                 if (introTime >= IntroSeconds) introTime = -1f;
+            }
+
+            // unlock cards wait for the level card, then take turns
+            if (introTime < 0f && ShownUnlock == null && introQueue.Count > 0) NextUnlock();
+            if (unlockTime >= 0f && !Flow.Matches.Paused)
+            {
+                unlockTime += Time.unscaledDeltaTime;
+                if (unlockTime >= UnlockSeconds) NextUnlock();
             }
 
             int t = Mathf.FloorToInt(m.Elapsed);

@@ -51,6 +51,11 @@ namespace SiegeLines.Gameplay
         public float par;
         /// <summary>Shown under the level name, e.g. the world.</summary>
         public string subtitle = "";
+        /// <summary>
+        /// Progression tier the map belongs to (campaign level, or the pseudo-level of a daily/weekly map).
+        /// Decides which troop kinds the AI commanders may use. 0 = infantry only (old saves, quick battles).
+        /// </summary>
+        public int tier;
 
         public bool IsCampaign => campaign > 0;
         public bool IsDaily => campaign == DailyCampaign;

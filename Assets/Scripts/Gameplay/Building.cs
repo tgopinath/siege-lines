@@ -43,6 +43,15 @@ namespace SiegeLines.Gameplay
         public float Defense => stats.defense;
         public float FireRate => stats.fireRate * (1f + 0.25f * (Level - 1));
         public float FireRange => stats.fireRange;
+        /// <summary>Troops one shot removes (ballista bolts take two).</summary>
+        public int ShotDamage => stats.shotDamage;
+        /// <summary>How far sends from here can reach (beacons reach farther).</summary>
+        public float SendRange => GameConfig.LinkRange * stats.sendRange;
+        /// <summary>Speed multiplier for troops leaving this building.</summary>
+        public float SendSpeed => stats.sendSpeed;
+        /// <summary>Bastion shield: own buildings within this radius defend better (0 = no shield).</summary>
+        public float AuraRadius => stats.auraRadius;
+        public float AuraDefense => stats.auraDefense;
 
         public bool CanUpgrade => Owner != Owners.Neutral && Level < GameConfig.MaxBuildingLevel && TroopCount >= UpgradeCost;
         public int UpgradeCost => GameConfig.UpgradeCost(Level);

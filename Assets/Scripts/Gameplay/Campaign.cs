@@ -16,6 +16,14 @@ namespace SiegeLines.Gameplay
     {
         public const int Count = GameConfig.CampaignLevelCount;
         public const int HandMade = 5;
+        /// <summary>Hand-made showcase levels for the structures that unlock there (Ballista, Bastion, Beacon).</summary>
+        public static readonly int[] Showcases = { 7, 18, 30 };
+        public static bool IsHandMade(int n)
+        {
+            if (n >= 1 && n <= HandMade) return true;
+            foreach (var s in Showcases) if (s == n) return true;
+            return false;
+        }
         public const int LevelsPerWorld = 17;
 
         public static readonly string[] WorldNames = { "Green Vale", "Sunscorch Dunes", "Frostpeak", "Deepwood", "Iron Works", "Ember Rift" };
@@ -26,7 +34,7 @@ namespace SiegeLines.Gameplay
         static readonly Dictionary<int, LevelData> cache = new Dictionary<int, LevelData>();
 
         /// <summary>Bump whenever generation or the hand-made levels change, so a stale bake is ignored.</summary>
-        public const int GeneratorVersion = 2; // 2: AI sort changed (allocation fix), which changes which layouts pass the fairness check
+        public const int GeneratorVersion = 3; // 2: AI sort changed (allocation fix); 3: new structures and troop kinds, showcase levels 7/18/30
         public const string BakedResource = "Levels/campaign_baked";
 
         [Serializable]
@@ -77,11 +85,13 @@ namespace SiegeLines.Gameplay
         public static LevelData Build(int n)
         {
             {
-                LevelData d = n <= HandMade ? LoadHandMade(n) : Generate(n);
-                if (d == null) d = Generate(n);
+                bool hand = IsHandMade(n);
+                LevelData d = hand ? LoadHandMade(n) : Generate(n);
+                if (d == null) { d = Generate(n); hand = false; }
                 d.campaign = n;
+                d.tier = n;
                 d.theme = ThemeOf(n);
-                if (string.IsNullOrEmpty(d.name) || n > HandMade) d.name = $"Level {n}";
+                if (string.IsNullOrEmpty(d.name) || !hand) d.name = $"Level {n}";
                 else d.name = $"Level {n} · {d.name}";
                 if (string.IsNullOrEmpty(d.subtitle)) d.subtitle = WorldNames[WorldOf(n)];
                 if (d.par <= 0f) d.par = ComputePar(d);
@@ -225,7 +235,37 @@ namespace SiegeLines.Gameplay
                 placed++;
             }
             if (placed < neutrals - 1) return null;
+            d.tier = n;
+            AddNewStructures(d, n, seed);
             return d;
+        }
+
+        /// <summary>
+        /// Once a structure is unlocked, some neutrals in later maps become one: towers may turn into
+        /// ballistas, barracks into bastions, barracks or factories into beacons (at most two of each).
+        /// A separate random stream is used, so the layout itself is the same as before the new types.
+        /// The two openers next to the player are never changed.
+        /// </summary>
+        static void AddNewStructures(LevelData d, int n, int seed)
+        {
+            var rng = new System.Random(seed ^ 0x2F6B1);
+            int ballistas = 0, bastions = 0, beacons = 0, neutralSeen = 0;
+            for (int i = 0; i < d.buildings.Count; i++)
+            {
+                var b = d.buildings[i];
+                if (b.owner != Owners.Neutral) continue;
+                if (neutralSeen++ < 2) continue;
+                double r1 = rng.NextDouble(), r2 = rng.NextDouble();
+                var t = b.type;
+                if (t == BuildingType.Tower && ballistas < 2 && Unlocks.StructureAt(BuildingType.Ballista, n) && r1 < 0.5)
+                { t = BuildingType.Ballista; ballistas++; }
+                else if (t == BuildingType.Barracks && bastions < 2 && Unlocks.StructureAt(BuildingType.Bastion, n) && r1 < 0.16)
+                { t = BuildingType.Bastion; bastions++; b.troops += 3; }
+                else if ((t == BuildingType.Barracks || t == BuildingType.Factory) && beacons < 2 && Unlocks.StructureAt(BuildingType.Beacon, n) && r2 < 0.12)
+                { t = BuildingType.Beacon; beacons++; }
+                b.type = t;
+                d.buildings[i] = b;
+            }
         }
 
         // ───────────────────────────── stars ─────────────────────────────

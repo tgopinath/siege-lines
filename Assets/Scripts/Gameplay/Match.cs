@@ -56,7 +56,7 @@ namespace SiegeLines.Gameplay
             // Build every route up front: a battle never pays for path-finding (or its allocations) mid-fight.
             foreach (var a in Buildings)
                 foreach (var b in Buildings)
-                    if (a.Id < b.Id && InRange(a, b)) RouteBetween(a.Id, b.Id);
+                    if (a.Id < b.Id && (CanReach(a, b) || CanReach(b, a))) RouteBetween(a.Id, b.Id);
             Squads.Capacity = 256;
         }
 
@@ -64,6 +64,10 @@ namespace SiegeLines.Gameplay
 
         public static bool InRange(Building a, Building b) =>
             a != null && b != null && (a.Position - b.Position).sqrMagnitude <= GameConfig.LinkRange * GameConfig.LinkRange;
+
+        /// <summary>Whether <paramref name="from"/> can send to <paramref name="to"/>: the normal link range, farther from a beacon.</summary>
+        public static bool CanReach(Building from, Building to) =>
+            from != null && to != null && (from.Position - to.Position).sqrMagnitude <= from.SendRange * from.SendRange;
 
         // ───────────────────────────── commands ─────────────────────────────
 
@@ -75,23 +79,23 @@ namespace SiegeLines.Gameplay
             if (from == null || to == null) return SendResult.UnknownBuilding;
             if (from.Owner != owner) return SendResult.NotYourBuilding;
             if (fromId == toId) return SendResult.SameBuilding;
-            if (!InRange(from, to)) return SendResult.OutOfRange;
+            if (!CanReach(from, to)) return SendResult.OutOfRange;
             if (from.TroopCount < 1) return SendResult.NoTroops;
             return SendResult.Ok;
         }
 
         /// <summary>Sends a fraction of the garrison (at least one troop). Troops leave the building at once and march out in packets.</summary>
-        public SendResult Send(int owner, int fromId, int toId, float fraction, out int sent)
+        public SendResult Send(int owner, int fromId, int toId, float fraction, out int sent, TroopKind kind = TroopKind.Infantry)
         {
             sent = 0;
             var r = CanSend(owner, fromId, toId);
             if (r != SendResult.Ok) return r;
             int count = Mathf.FloorToInt(Get(fromId).TroopCount * Mathf.Clamp01(fraction) + 1e-3f);
-            return SendCount(owner, fromId, toId, count, out sent);
+            return SendCount(owner, fromId, toId, count, out sent, kind);
         }
 
         /// <summary>Sends an exact number of troops (clamped to 1..garrison).</summary>
-        public SendResult SendCount(int owner, int fromId, int toId, int count, out int sent)
+        public SendResult SendCount(int owner, int fromId, int toId, int count, out int sent, TroopKind kind = TroopKind.Infantry)
         {
             sent = 0;
             var r = CanSend(owner, fromId, toId);
@@ -102,12 +106,13 @@ namespace SiegeLines.Gameplay
 
             var o = orderPool.Get();
             o.Owner = owner; o.FromId = fromId; o.ToId = toId; o.Remaining = sent; o.Timer = 0f; o.Emitted = 0;
+            o.Kind = (TroopKind)Mathf.Clamp((int)kind, 0, TroopStats.KindCount - 1);
             orders.Add(o);
             if (!Level.demo) GameEvents.RaiseTroopsSent(owner);
             return SendResult.Ok;
         }
 
-        public SendResult Send(int owner, int fromId, int toId, float fraction) => Send(owner, fromId, toId, fraction, out _);
+        public SendResult Send(int owner, int fromId, int toId, float fraction, TroopKind kind = TroopKind.Infantry) => Send(owner, fromId, toId, fraction, out _, kind);
 
         /// <summary>Spends garrison troops to raise the building one level.</summary>
         public bool Upgrade(int owner, int id)
@@ -183,12 +188,19 @@ namespace SiegeLines.Gameplay
             s.ToId = o.ToId;
             s.Route = RouteBetween(from.Id, to.Id);
             s.Travelled = 0f;
+            s.Kind = o.Kind;
+            s.Speed = SpeedOf(o.Kind, from);
+            s.Wound = 0f;
             // alternate packets left/centre/right of the route
             int k = o.Emitted % 3;
             s.Lane = k == 0 ? 0f : (k == 1 ? 0.14f : -0.14f);
             Squads.Add(s);
             SquadSpawned?.Invoke(s);
         }
+
+        /// <summary>Marching speed of a column of <paramref name="kind"/> leaving <paramref name="from"/>.</summary>
+        public static float SpeedOf(TroopKind kind, Building from) =>
+            GameConfig.TroopSpeed * TroopStats.For(kind).speed * (from != null ? from.SendSpeed : 1f);
 
         // ───────────────────────────── routes ─────────────────────────────
 
@@ -306,10 +318,10 @@ namespace SiegeLines.Gameplay
                             var b = Squads[j];
                             if (b.Count <= 0 || b.Owner == a.Owner) continue;
                             if ((squadPos[j] - p).sqrMagnitude > r2) continue;
-                            int k = Mathf.Min(a.Count, b.Count);
-                            a.Count -= k; b.Count -= k;
+                            ClashLosses(a.Count, a.Kind, b.Count, b.Kind, out int lossA, out int lossB);
+                            a.Count -= lossA; b.Count -= lossB;
                             ClashesThisTick++;
-                            Clashed?.Invoke((p + squadPos[j]) * 0.5f, a.Owner, b.Owner, k);
+                            Clashed?.Invoke((p + squadPos[j]) * 0.5f, a.Owner, b.Owner, Mathf.Max(lossA, lossB));
                         }
             }
             // remove the dead (swap-remove from the back keeps indices below i valid)
@@ -317,13 +329,34 @@ namespace SiegeLines.Gameplay
                 if (Squads[i].Count <= 0) RemoveSquadAt(i);
         }
 
+        /// <summary>
+        /// Field combat between two columns. Each side's strength is troops × the kind's clash value; the
+        /// weaker column is wiped out and the stronger loses troops worth the weaker one's strength
+        /// (rounded up). Equal strength: both fall. Plain infantry on both sides gives the original
+        /// one-for-one rule.
+        /// </summary>
+        public static void ClashLosses(int countA, TroopKind kindA, int countB, TroopKind kindB, out int lossA, out int lossB)
+        {
+            float ca = TroopStats.For(kindA).clash, cb = TroopStats.For(kindB).clash;
+            float sa = countA * ca, sb = countB * cb;
+            if (sa >= sb)
+            {
+                lossB = countB;
+                lossA = Mathf.Min(countA, Mathf.CeilToInt(sb / ca - 1e-4f));
+            }
+            else
+            {
+                lossA = countA;
+                lossB = Mathf.Min(countB, Mathf.CeilToInt(sa / cb - 1e-4f));
+            }
+        }
+
         void MoveSquads(float dt)
         {
-            float step = GameConfig.TroopSpeed * dt;
             for (int i = Squads.Count - 1; i >= 0; i--)
             {
                 var s = Squads[i];
-                s.Travelled += step;
+                s.Travelled += s.Speed * dt;
                 // arrive when the squad reaches the building's edge
                 if (s.Travelled >= s.Length - GameConfig.BuildingRadius * 0.6f)
                 {
@@ -353,16 +386,47 @@ namespace SiegeLines.Gameplay
                 b.AddTroops(s.Count); // reinforcements may exceed capacity; production pauses until it drops
                 return;
             }
-            Resolve(b, s.Owner, s.Count);
+            Resolve(b, s.Owner, s.Count, s.Kind);
+        }
+
+        /// <summary>
+        /// The defence a building fights with right now: its own, times a bastion shield if an own
+        /// (non-neutral) bastion stands within reach. Shields don't stack.
+        /// </summary>
+        public float EffectiveDefense(Building b)
+        {
+            float d = b.Defense;
+            if (b.Owner == Owners.Neutral) return d;
+            float best = 1f;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                var o = Buildings[i];
+                if (o == b || o.Owner != b.Owner || o.AuraRadius <= 0f) continue;
+                if ((o.Position - b.Position).sqrMagnitude <= o.AuraRadius * o.AuraRadius && o.AuraDefense > best) best = o.AuraDefense;
+            }
+            return d * best;
+        }
+
+        /// <summary>True when an own bastion shields this building (for the view).</summary>
+        public bool IsShielded(Building b) => EffectiveDefense(b) > b.Defense + 1e-4f;
+
+        /// <summary>Building troops one attacking troop of <paramref name="kind"/> removes from <paramref name="b"/>.</summary>
+        public float DamagePerTroop(Building b, TroopKind kind)
+        {
+            var k = TroopStats.For(kind);
+            float def = EffectiveDefense(b);
+            if (k.ignoresFort) def = Mathf.Min(def, 1f);
+            return k.siege / Mathf.Max(0.01f, def);
         }
 
         /// <summary>
         /// Combat: each attacker kills 1/defense defenders. If attackers outnumber the defence,
         /// the building changes hands and the survivors (in attacker units) garrison it.
         /// </summary>
-        internal void Resolve(Building b, int attacker, int count)
+        internal void Resolve(Building b, int attacker, int count, TroopKind kind = TroopKind.Infantry)
         {
-            float damage = count / Mathf.Max(0.01f, b.Defense);
+            float per = DamagePerTroop(b, kind);
+            float damage = count * per;
             float left = b.Troops - damage;
             if (left >= 0f)
             {
@@ -371,11 +435,14 @@ namespace SiegeLines.Gameplay
             }
             int old = b.Owner;
             b.Owner = attacker;
-            b.Troops = -left * b.Defense;
+            b.Troops = -left / per; // the attackers still standing garrison it
             b.fireCooldown = 0.5f;
             Captured?.Invoke(b, old);
             if (!Level.demo) GameEvents.RaiseBuildingCaptured(b.Id, old, attacker);
         }
+
+        /// <summary>Troops the last tower/ballista shot removed (0 when it only dented a shield).</summary>
+        public int LastShotKills { get; private set; }
 
         void TowersFire(float dt)
         {
@@ -398,8 +465,12 @@ namespace SiegeLines.Gameplay
                 if (target < 0) { t.fireCooldown = 0f; continue; } // ready to fire as soon as someone walks in
 
                 var sq = Squads[target];
+                sq.Wound += t.ShotDamage * TroopStats.For(sq.Kind).shotDamage;
+                int kills = Mathf.Min(sq.Count, Mathf.FloorToInt(sq.Wound + 1e-4f));
+                sq.Wound -= kills;
+                LastShotKills = kills;
                 TowerFired?.Invoke(t, sq);
-                sq.Count--;
+                sq.Count -= kills;
                 if (sq.Count <= 0) RemoveSquadAt(target);
                 t.fireCooldown = 1f / t.FireRate;
             }
@@ -492,9 +563,9 @@ namespace SiegeLines.Gameplay
             foreach (var b in Buildings)
                 snap.buildings.Add(new MatchSnapshot.BuildingState { owner = b.Owner, level = b.Level, troops = b.Troops, fireCooldown = b.fireCooldown });
             foreach (var q in Squads)
-                snap.squads.Add(new MatchSnapshot.SquadState { id = q.Id, owner = q.Owner, count = q.Count, from = q.FromId, to = q.ToId, travelled = q.Travelled, lane = q.Lane });
+                snap.squads.Add(new MatchSnapshot.SquadState { id = q.Id, owner = q.Owner, count = q.Count, from = q.FromId, to = q.ToId, travelled = q.Travelled, lane = q.Lane, kind = (int)q.Kind, wound = q.Wound });
             foreach (var o in orders)
-                snap.orders.Add(new MatchSnapshot.OrderState { owner = o.Owner, from = o.FromId, to = o.ToId, remaining = o.Remaining, emitted = o.Emitted, timer = o.Timer });
+                snap.orders.Add(new MatchSnapshot.OrderState { owner = o.Owner, from = o.FromId, to = o.ToId, remaining = o.Remaining, emitted = o.Emitted, timer = o.Timer, kind = (int)o.Kind });
             return snap;
         }
 
@@ -521,6 +592,9 @@ namespace SiegeLines.Gameplay
                 q.Id = st.id; q.Owner = st.owner; q.Count = st.count; q.FromId = st.from; q.ToId = st.to;
                 q.Route = m.RouteBetween(st.from, st.to);
                 q.Travelled = st.travelled; q.Lane = st.lane;
+                q.Kind = (TroopKind)Mathf.Clamp(st.kind, 0, TroopStats.KindCount - 1);
+                q.Speed = SpeedOf(q.Kind, m.Get(st.from));
+                q.Wound = Mathf.Clamp(st.wound, 0f, 0.99f);
                 m.Squads.Add(q);
             }
             foreach (var st in snap.orders)
@@ -528,6 +602,7 @@ namespace SiegeLines.Gameplay
                 if (m.Get(st.from) == null || m.Get(st.to) == null || st.remaining <= 0) continue;
                 var o = m.orderPool.Get();
                 o.Owner = st.owner; o.FromId = st.from; o.ToId = st.to; o.Remaining = st.remaining; o.Emitted = st.emitted; o.Timer = st.timer;
+                o.Kind = (TroopKind)Mathf.Clamp(st.kind, 0, TroopStats.KindCount - 1);
                 m.orders.Add(o);
             }
             return m;

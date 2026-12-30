@@ -292,6 +292,89 @@ namespace SiegeLines.UI
             }
         });
 
+        // ───────────────────────────── troop kinds and new structures ─────────────────────────────
+
+        static float ShieldShape(Vector2 p) =>
+            Polygon(p, new[] { new Vector2(30, 106), new Vector2(98, 106), new Vector2(98, 66), new Vector2(64, 18), new Vector2(30, 66) }) - 4f;
+
+        /// <summary>Plain infantry: a spear.</summary>
+        public static Sprite Infantry() => Raster("i_infantry", I, p =>
+        {
+            float shaft = Segment(p, new Vector2(40, 18), new Vector2(84, 96), 6f);
+            float head = Polygon(p, new[] { new Vector2(78, 88), new Vector2(102, 112), new Vector2(92, 82) }) - 3f;
+            return Mathf.Min(shaft, head);
+        });
+
+        /// <summary>Runners: a double chevron (fast).</summary>
+        public static Sprite Runner() => Raster("i_runner", I, p =>
+        {
+            float a = Mathf.Min(Segment(p, new Vector2(30, 98), new Vector2(60, 64), 9f), Segment(p, new Vector2(60, 64), new Vector2(30, 30), 9f));
+            float b = Mathf.Min(Segment(p, new Vector2(68, 98), new Vector2(98, 64), 9f), Segment(p, new Vector2(98, 64), new Vector2(68, 30), 9f));
+            return Mathf.Min(a, b);
+        });
+
+        /// <summary>Shield troops: a solid shield.</summary>
+        public static Sprite ShieldTroop() => Raster("i_shieldtroop", I, p => ShieldShape(p));
+
+        /// <summary>Rams: a log hitting a wall.</summary>
+        public static Sprite Ram() => Raster("i_ram", I, p =>
+        {
+            float wall = Mathf.Min(Box(p, new Vector2(100, 84), new Vector2(10, 18), 2), Box(p, new Vector2(100, 44), new Vector2(10, 18), 2));
+            float log = Segment(p, new Vector2(18, 64), new Vector2(70, 64), 13f);
+            float cap = Box(p, new Vector2(78, 64), new Vector2(7, 16), 3);
+            return Mathf.Min(wall, Mathf.Min(log, cap));
+        });
+
+        /// <summary>Ballista: a drawn crossbow with a bolt.</summary>
+        public static Sprite Ballista() => Raster("i_ballista", I, p =>
+        {
+            Vector2 d = p - new Vector2(64, 42);
+            float arc = d.y > -4f ? Mathf.Abs(d.magnitude - 42f) - 7f : 99f;
+            float stock = Segment(p, new Vector2(64, 14), new Vector2(64, 92), 7f);
+            float head = Polygon(p, new[] { new Vector2(50, 92), new Vector2(78, 92), new Vector2(64, 116) }) - 2f;
+            return Mathf.Min(arc, Mathf.Min(stock, head));
+        });
+
+        /// <summary>Bastion: a shield outline with a wall inside.</summary>
+        public static Sprite Bastion() => Raster("i_bastion", I, p =>
+        {
+            float rim = Mathf.Abs(ShieldShape(p)) - 7f;
+            float wall = Box(p, new Vector2(64, 66), new Vector2(18, 14), 2);
+            return Mathf.Min(rim, wall);
+        });
+
+        /// <summary>Beacon: a flame over a brazier.</summary>
+        public static Sprite Beacon() => Raster("i_beacon", I, p =>
+        {
+            float flame = Mathf.Min(Circle(p, new Vector2(64, 58), 22f), Polygon(p, new[] { new Vector2(44, 64), new Vector2(84, 64), new Vector2(64, 114) }) - 2f);
+            float bowl = Box(p, new Vector2(64, 28), new Vector2(30, 8), 4);
+            return Mathf.Min(flame, bowl);
+        });
+
+        public static Sprite Kind(SiegeLines.Core.TroopKind k)
+        {
+            switch (k)
+            {
+                case SiegeLines.Core.TroopKind.Runner: return Runner();
+                case SiegeLines.Core.TroopKind.Shield: return ShieldTroop();
+                case SiegeLines.Core.TroopKind.Ram: return Ram();
+                default: return Infantry();
+            }
+        }
+
+        public static Sprite FeatureIcon(SiegeLines.Core.Feature f)
+        {
+            switch (f)
+            {
+                case SiegeLines.Core.Feature.Ballista: return Ballista();
+                case SiegeLines.Core.Feature.Bastion: return Bastion();
+                case SiegeLines.Core.Feature.Beacon: return Beacon();
+                case SiegeLines.Core.Feature.Runner: return Runner();
+                case SiegeLines.Core.Feature.Shield: return ShieldTroop();
+                default: return Ram();
+            }
+        }
+
         /// <summary>Game emblem: a shield with a crenellated tower cut out of it.</summary>
         public static Sprite Emblem() => Raster("emblem", 256, EmblemSdf);
 

@@ -15,6 +15,8 @@ namespace SiegeLines.AI
     {
         public readonly int Owner;
         public readonly Difficulty Difficulty;
+        /// <summary>Troop kinds this commander may field (bit per <see cref="TroopKind"/>); from the map's tier.</summary>
+        public int KindMask { get; set; } = 1;
 
         readonly Match match;
         readonly System.Random rng;
@@ -73,6 +75,7 @@ namespace SiegeLines.AI
             Difficulty = difficulty;
             rng = new System.Random(seed * 7919 + owner * 31);
             p = For(difficulty);
+            KindMask = Unlocks.KindMask(match.Level.tier);
             timer = p.interval * 0.75f; // a short grace period at the start
         }
 
@@ -121,7 +124,7 @@ namespace SiegeLines.AI
         bool IsRear(Building b)
         {
             foreach (var o in match.Buildings)
-                if (o.Owner != Owner && Match.InRange(b, o)) return false;
+                if (o.Owner != Owner && Match.CanReach(b, o)) return false;
             return true;
         }
 
@@ -143,7 +146,7 @@ namespace SiegeLines.AI
                 float sFront = FrontDistance(s);
                 foreach (var t in match.Buildings)
                 {
-                    if (t.Owner != Owner || t == s || !Match.InRange(s, t)) continue;
+                    if (t.Owner != Owner || t == s || !Match.CanReach(s, t)) continue;
                     float gain = sFront - FrontDistance(t);
                     if (gain > bestGain) { bestGain = gain; from = s; to = t; }
                 }
@@ -151,7 +154,7 @@ namespace SiegeLines.AI
             if (from == null) return false;
             int amount = Mathf.FloorToInt(from.TroopCount * (1f - p.reserve * 0.5f)) - 1;
             if (amount < 1) return false;
-            return match.SendCount(Owner, from.Id, to.Id, amount, out _) == SendResult.Ok;
+            return match.SendCount(Owner, from.Id, to.Id, amount, out _, ChooseKind(from, to)) == SendResult.Ok;
         }
 
         // ───────────────────────────── defence ─────────────────────────────
@@ -163,22 +166,23 @@ namespace SiegeLines.AI
                 if (b.Owner != Owner) continue;
                 int threat = match.IncomingThreat(b.Id, Owner);
                 if (threat <= 0) continue;
-                float hold = b.Troops * b.Defense + match.IncomingTroops(b.Id, Owner) * b.Defense;
+                float def = match.EffectiveDefense(b);
+                float hold = b.Troops * def + match.IncomingTroops(b.Id, Owner) * def;
                 float shortfall = threat - hold + 2f;
                 if (shortfall <= 0f) continue;
 
                 Building helper = null; float bestD = float.MaxValue;
                 foreach (var h in match.Buildings)
                 {
-                    if (h.Owner != Owner || h == b || h.TroopCount < 4 || !Match.InRange(h, b)) continue;
+                    if (h.Owner != Owner || h == b || h.TroopCount < 4 || !Match.CanReach(h, b)) continue;
                     if (match.IncomingThreat(h.Id, Owner) > 0) continue; // don't strip another front
                     float d = (h.Position - b.Position).sqrMagnitude;
                     if (d < bestD) { bestD = d; helper = h; }
                 }
                 if (helper == null) continue;
-                int amount = Mathf.Min(helper.TroopCount - 1, Mathf.CeilToInt(shortfall / Mathf.Max(0.01f, b.Defense)));
+                int amount = Mathf.Min(helper.TroopCount - 1, Mathf.CeilToInt(shortfall / Mathf.Max(0.01f, def)));
                 if (amount < 1) continue;
-                match.SendCount(Owner, helper.Id, b.Id, amount, out _);
+                match.SendCount(Owner, helper.Id, b.Id, amount, out _, ChooseKind(helper, b));
                 return true;
             }
             return false;
@@ -209,6 +213,9 @@ namespace SiegeLines.AI
                 case BuildingType.Headquarters: v = 3f; break;
                 case BuildingType.Factory: v = 2.2f; break;
                 case BuildingType.Tower: v = 1.6f; break;
+                case BuildingType.Ballista: v = 2.0f; break;   // guards a wide area
+                case BuildingType.Bastion: v = 1.9f; break;    // shields its neighbours
+                case BuildingType.Beacon: v = 1.9f; break;     // reach and speed
                 default: v = 1.5f; break;
             }
             if (t.Owner != Owners.Neutral && t.Owner != me) v *= 1.3f; // taking it also hurts a rival
@@ -221,7 +228,7 @@ namespace SiegeLines.AI
             float grow = t.Owner == Owners.Neutral ? 0f : t.ProductionPerSecond * travelSeconds;
             float defenders = Mathf.Min(t.Troops + grow, Mathf.Max(t.Troops, t.Capacity));
             int ownersReinforcing = t.Owner == Owners.Neutral ? 0 : match.IncomingTroops(t.Id, t.Owner);
-            float need = (defenders + ownersReinforcing) * t.Defense + 1f;
+            float need = (defenders + ownersReinforcing) / match.DamagePerTroop(t, TroopKind.Infantry) + 1f;
             return need - match.IncomingTroops(t.Id, Owner);
         }
 
@@ -243,7 +250,7 @@ namespace SiegeLines.AI
                 // nearest usable sources first
                 sources.Clear();
                 foreach (var s in match.Buildings)
-                    if (s.Owner == Owner && s.TroopCount >= 3 && Match.InRange(s, t)) sources.Add(s);
+                    if (s.Owner == Owner && s.TroopCount >= 3 && Match.CanReach(s, t)) sources.Add(s);
                 if (sources.Count == 0) continue;
                 SortByDistance(t.Position);
 
@@ -269,7 +276,7 @@ namespace SiegeLines.AI
             // re-collect and send, nearest first, until the requirement is met
             sources.Clear();
             foreach (var s in match.Buildings)
-                if (s.Owner == Owner && s.TroopCount >= 3 && Match.InRange(s, bestTarget)) sources.Add(s);
+                if (s.Owner == Owner && s.TroopCount >= 3 && Match.CanReach(s, bestTarget)) sources.Add(s);
             SortByDistance(bestTarget.Position);
 
             float farD = 0f;
@@ -280,11 +287,14 @@ namespace SiegeLines.AI
             for (int i = 0; i < bestSources && i < sources.Count && remaining > 0f; i++)
             {
                 var s = sources[i];
-                int amount = Mathf.Min(Mathf.FloorToInt(Spare(s)), Mathf.CeilToInt(Mathf.Min(remaining, 100000f)));
+                var kind = ChooseKind(s, bestTarget);
+                // the estimate is in infantry; a kind that hits harder needs fewer troops, a lighter one more
+                float worth = match.DamagePerTroop(bestTarget, kind) / match.DamagePerTroop(bestTarget, TroopKind.Infantry);
+                int amount = Mathf.Min(Mathf.FloorToInt(Spare(s)), Mathf.CeilToInt(Mathf.Min(remaining / worth, 100000f)));
                 if (amount < 1) continue;
-                if (match.SendCount(Owner, s.Id, bestTarget.Id, amount, out int sent) == SendResult.Ok)
+                if (match.SendCount(Owner, s.Id, bestTarget.Id, amount, out int sent, kind) == SendResult.Ok)
                 {
-                    remaining -= sent;
+                    remaining -= sent * worth;
                     any = true;
                 }
             }
@@ -292,5 +302,49 @@ namespace SiegeLines.AI
         }
 
         float Spare(Building s) => Mathf.Max(0f, s.TroopCount * (1f - p.reserve) - 1f);
+
+        // ───────────────────────────── troop kinds ─────────────────────────────
+
+        bool Has(TroopKind k) => Unlocks.HasKind(KindMask, k);
+
+        /// <summary>
+        /// Which troops to send from <paramref name="from"/> to <paramref name="to"/>:
+        ///  • to an own building (defence, staging): runners, because only speed matters;
+        ///  • against a fortified target (rams would do at least 40% more damage): rams;
+        ///  • along a route covered by hostile towers or ballistas: shields;
+        ///  • racing a rival to the same target: runners;
+        ///  • otherwise plain infantry. Only kinds this commander has unlocked are used.
+        /// </summary>
+        public TroopKind ChooseKind(Building from, Building to)
+        {
+            if (from == null || to == null || KindMask <= 1) return TroopKind.Infantry;
+            if (to.Owner == Owner) return Has(TroopKind.Runner) ? TroopKind.Runner : TroopKind.Infantry;
+            if (Has(TroopKind.Ram) && match.DamagePerTroop(to, TroopKind.Ram) >= 1.4f * match.DamagePerTroop(to, TroopKind.Infantry))
+                return TroopKind.Ram;
+            if (Has(TroopKind.Shield) && RouteUnderFire(from, to)) return TroopKind.Shield;
+            if (Has(TroopKind.Runner) && RivalHeadingTo(to)) return TroopKind.Runner;
+            return TroopKind.Infantry;
+        }
+
+        /// <summary>True when the path passes within range of a hostile building that shoots (the target included).</summary>
+        public bool RouteUnderFire(Building from, Building to)
+        {
+            var route = match.RouteBetween(from.Id, to.Id);
+            var pts = route.Points;
+            foreach (var g in match.Buildings)
+            {
+                if (g.FireRate <= 0f || g.Owner == Owner || g.Owner == Owners.Neutral) continue;
+                float r2 = g.FireRange * g.FireRange;
+                for (int i = 0; i < pts.Length - 1; i++)
+                    if ((Match.ClosestOnSegment(pts[i], pts[i + 1], g.Position) - g.Position).sqrMagnitude <= r2) return true;
+            }
+            return false;
+        }
+
+        bool RivalHeadingTo(Building t)
+        {
+            foreach (var sq in match.Squads) if (sq.ToId == t.Id && sq.Owner != Owner && sq.Owner != t.Owner) return true;
+            return false;
+        }
     }
 }

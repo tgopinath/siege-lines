@@ -1,3 +1,4 @@
+using SiegeLines.Core;
 using UnityEngine;
 
 namespace SiegeLines.Gameplay
@@ -12,6 +13,12 @@ namespace SiegeLines.Gameplay
         public int ToId { get; internal set; }
         public Route Route { get; internal set; }
         public float Travelled { get; internal set; }
+        /// <summary>What the column is made of (sets its speed, clash strength and damage).</summary>
+        public TroopKind Kind { get; internal set; }
+        /// <summary>World units per second (troop kind × the speed of the building it left).</summary>
+        public float Speed { get; internal set; } = GameConfig.TroopSpeed;
+        /// <summary>Shot damage taken but not yet a whole troop (shield troops take half a troop per hit).</summary>
+        public float Wound { get; internal set; }
 
         /// <summary>Small sideways offset so packets in a column don't stack on one line.</summary>
         public float Lane { get; internal set; }
@@ -41,6 +48,7 @@ namespace SiegeLines.Gameplay
         {
             Id = 0; Owner = 0; Count = 0; FromId = -1; ToId = -1;
             Route = null; Travelled = 0f; Lane = 0f;
+            Kind = TroopKind.Infantry; Speed = GameConfig.TroopSpeed; Wound = 0f;
         }
     }
 
@@ -94,6 +102,7 @@ namespace SiegeLines.Gameplay
         public int FromId;
         public int ToId;
         public int Remaining;
+        public TroopKind Kind;
         public float Timer;
         public int Emitted;
     }

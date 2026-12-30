@@ -24,8 +24,9 @@ namespace SiegeLines.Gameplay
         public long savedAtUnix;
 
         [Serializable] public struct BuildingState { public int owner, level; public float troops, fireCooldown; }
-        [Serializable] public struct SquadState { public int id, owner, count, from, to; public float travelled, lane; }
-        [Serializable] public struct OrderState { public int owner, from, to, remaining, emitted; public float timer; }
+        // kind and wound were added with troop types; snapshots saved before them load as infantry (0)
+        [Serializable] public struct SquadState { public int id, owner, count, from, to, kind; public float travelled, lane, wound; }
+        [Serializable] public struct OrderState { public int owner, from, to, remaining, emitted, kind; public float timer; }
         [Serializable] public struct StatsState { public int sent, captured, lost, defeated, troopsLost, upgrades, peak; }
 
         /// <summary>One-line description for the "resume?" prompt.</summary>

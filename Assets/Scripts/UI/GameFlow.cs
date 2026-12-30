@@ -334,6 +334,7 @@ namespace SiegeLines.UI
             var level = LevelGenerator.Skirmish(n + 2, Settings.Difficulty);
             level.name = $"Quick battle {n + 1}";
             level.subtitle = $"{Settings.Difficulty} enemy";
+            level.tier = Unlocks.PlayerTier; // the enemy fields the troop types you have unlocked
             Play(level, tutorial: false);
         }
 
