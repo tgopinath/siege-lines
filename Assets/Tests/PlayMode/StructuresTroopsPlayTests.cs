@@ -241,7 +241,7 @@ namespace SiegeLines.Tests
             Time.timeScale = 0f;
             yield return Shot(360, 640, "units-kinds-360x640.png");
             yield return Shot(768, 1024, "units-kinds-768x1024.png");
-            for (int k = 0; k < TroopStats.KindCount; k++) Assert.Greater(flow.Matches.View.KindsDrawnLastFrame[k], 0, $"{(TroopKind)k} on screen");
+            for (int kk = 0; kk < TroopStats.KindCount; kk++) Assert.Greater(flow.Matches.View.KindsDrawnLastFrame[kk], 0, $"{(TroopKind)kk} on screen");
             Time.timeScale = 1f;
             Assert.Pass("screenshots written to Logs/units-*.png");
         }

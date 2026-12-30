@@ -30,7 +30,7 @@ namespace SiegeLines.Gameplay
         readonly int[] batchCounts = new int[Owners.Max * Kinds];
         const int BatchSize = 1023;
         const float SoldierScale = 0.22f;
-        static readonly float[] KindScale = { 0.22f, 0.21f, 0.24f, 0.44f };
+        static readonly float[] KindScale = { 0.22f, 0.21f, 0.24f, 0.56f };
         static readonly Vector2[] RamFormation = { Vector2.zero };
         // runners stream in single file; shield troops march as a wall, shoulder to shoulder
         static readonly Vector2[] RunnerFormation =
