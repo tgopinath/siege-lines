@@ -24,6 +24,7 @@ namespace SiegeLines.Tests
             Progress.UnlockThrough(31);
             for (int n = 1; n <= 30; n++) Progress.Record(n, n % 5 == 0 ? 2 : 3);
             Wallet.Add(1850);
+            for (int f = 0; f < Unlocks.FeatureCount; f++) Unlocks.MarkSeen((Feature)f); // no intro cards in store shots
             Cosmetics.Apply();
 
             flow.ShowMenu();

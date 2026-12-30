@@ -167,7 +167,7 @@ namespace SiegeLines.Tests
             var cam = GameRoot.Instance.MainCamera;
             var rt = new RenderTexture(w, h, 24);
             cam.targetTexture = rt;
-            flow.Matches.Reframe(flow.Hud.KindBarVisible ? HudScreen.KindBarBottomMargin : HudScreen.DefaultBottomMargin);
+            flow.Matches.Reframe(HudScreen.DefaultBottomMargin);
             cam.targetTexture = null;
             rt.Release();
             Object.Destroy(rt);
@@ -202,6 +202,7 @@ namespace SiegeLines.Tests
                     { m.SendCount(Owners.Player, hq.Id, b.Id, 10, out _, (TroopKind)(k++ % 4)); break; }
                 yield return null;
             }
+            while (flow.Hud.IntroVisible) { me.Tick(Time.deltaTime); yield return null; }
             Time.timeScale = 0.15f;
             yield return Wait(0.3f);
             yield return Shot(360, 640, "units-360x640.png");
@@ -222,7 +223,7 @@ namespace SiegeLines.Tests
             yield return AssertHudFits(768, 1024);
             yield return Shot(360, 640, "units-card-360x640.png");
             yield return Shot(768, 1024, "units-card-768x1024.png");
-            flow.Matches.Reframe(flow.Hud.KindBarVisible ? HudScreen.KindBarBottomMargin : HudScreen.DefaultBottomMargin);
+            flow.Matches.Reframe(HudScreen.DefaultBottomMargin);
             Assert.Pass("screenshots written to Logs/units-*.png");
         }
     }

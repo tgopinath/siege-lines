@@ -16,6 +16,7 @@ You send troops from your bases along routes to capture neutral and enemy buildi
 | 8 | Monetization | Done: coins, 7-day login reward, 17 trophies, cosmetics shop. **v1.0 ships without ads or purchases**; opt-in rewarded-ad spots are ready for a later version |
 | 9 | Performance | Done: campaign baked at build time, daily built in the background, zero garbage in the battle loop (sim and AI), routes prebuilt per level, adaptive quality tiers, 60/30 fps policy |
 | 10 | Testing and APK | Release-ready except the build: v1.0.0, app icon, 64-bit, store screenshots, release guide (`Docs/RELEASE.md`); 77 edit-mode + 66 play-mode tests pass. **The APK needs Unity's Android Build Support module** |
+| 11 | Structures and troop types | Three new structures (Ballista, Bastion, Beacon) and three troop types with skills (Runner, Shield, Ram), unlocked through the campaign, with intro cards, AI support, showcase levels 7/18/30, save v3 and a re-baked campaign |
 
 ## Modes
 - **Campaign:** 100 levels in six worlds (Green Vale, Sunscorch Dunes, Frostpeak, Deepwood, Iron Works, Ember Rift). Levels 1–5 are hand-made in `Assets/Resources/Levels/*.json` and each teaches one idea. Levels 6–100 are generated from the level number, with more neutrals, more towers, and stronger and more numerous enemies (up to three). Every generated layout is simulated with a Hard AI playing your side, and kept only if it wins within 5 minutes; if no layout passes, the generator gives you a bigger head start. Levels unlock in order.
@@ -24,7 +25,27 @@ You send troops from your bases along routes to capture neutral and enemy buildi
 - **Quick battle:** a fresh generated map at the difficulty set in Settings.
 - **Weekly siege:** three maps that change every Monday (worked out from the date, so offline and the same for everyone), harder each stage and played in order. The first clear of each stage that week pays a coin prize (60 / 90 / 150), and clearing all three counts towards the Weekly Champion trophy.
 
-Not built: new troop types and structure types (they need a balance pass across all 100 levels and the AI), online play, clans and tournaments (no server).
+Not built: online play, clans and tournaments (no server).
+
+## Structures and troop types
+New kinds open up as you climb the campaign. The first time each one shows up in a battle, a card explains it (the battle keeps running; tap **Got it** or wait).
+
+| Unlocks at | Type | What it does |
+|---|---|---|
+| Level 7 (showcase "Ballista Ridge") | **Ballista** (structure) | Low stone emplacement with a big crossbow. Fires a bolt every 2 s at enemy columns up to 3.8 away (a tower reaches 2.6); each bolt takes 2 troops. Defence 1.2, makes 0.4 troops/s. |
+| Level 12 | **Runners** (troops) | 1.6× speed. Light: 0.7 strength in field clashes, 0.8 damage against buildings. For grabbing empty buildings and fast reinforcements. |
+| Level 18 (showcase "Shield Wall") | **Bastion** (structure) | Squat round wall with a shield on its face. Your buildings inside its ring (radius 2.9, drawn in your colour) defend 30% better. Its own defence is 1.6. Shields don't stack; a neutral bastion shields nobody. |
+| Level 24 | **Shield troops** | 0.7× speed. Tower and ballista shots do half damage; 1.5 strength in field clashes. |
+| Level 30 (showcase "Beacon Run") | **Beacon** (structure) | Tall timber mast with a fire on top. Sends from it reach 35% farther (10.1 instead of 7.5) and its troops march 40% faster. |
+| Level 36 | **Rams** (troops) | 0.6× speed, 0.5 strength in clashes, but 1.25 damage against buildings and they ignore fortification (tower, HQ and bastion defence above 1). |
+
+- **Picking troops:** once Runners unlock, a **TROOP TYPE** row appears above the send amount (Foot, Runner, Shield, Ram; only unlocked ones show). The choice applies to your drags; every battle starts on Foot.
+- **On the map:** runners are slim and mid-stride with a streaming scarf, shield troops carry a big tower shield, rams are a roofed battering ram on wheels.
+- **Clashes:** each column's strength is troops × its clash value; the weaker column dies and the stronger loses troops worth the weaker one's strength (rounded up). Plain infantry on both sides is the old one-for-one rule.
+- **Enemies:** AI commanders field the troop kinds of the level's tier (campaign level, or the pseudo-level of a daily or weekly map). They send rams at fortified targets, shields along routes covered by towers or ballistas, runners to reinforce or to race a rival, and use beacons' reach. Generated maps turn some neutrals into the new structures once they're unlocked (at most two of each).
+- **Your troops** follow your own progress (or the map's tier if that's higher, as in a late daily). Quick battles give the enemy the kinds you have.
+- **Balance:** the original rules are unchanged for the original four buildings and plain infantry. The campaign was re-baked (generator version 3) and every level is still won by the reference AI within 5 minutes.
+- **Saves:** save file version 3 adds only which intro cards were seen. Unlocks come from the stars you already have, so an old save opens everything you've reached and shows those cards once. Saved battles from before keep resuming: their columns load as foot soldiers.
 
 ## Screens
 - **Menu:** Play (the first time, a short training battle; after that, the campaign from your next level), Levels, Quick battle, Daily, How to play, Settings. An AI-vs-AI battle plays behind it.
@@ -38,7 +59,8 @@ Not built: new troop types and structure types (they need a balance pass across 
 - Release on one of your own buildings to reinforce it.
 - Double-tap one of your buildings to upgrade it (costs 10 troops, then 20).
 - While you hold a building, a ring shows how far it can send. The aimed line shows the exact path, which bends around buildings in the way.
-- Columns from rival sides that meet on the field fight on the spot: both lose the smaller column's size.
+- Columns from rival sides that meet on the field fight on the spot: both lose the smaller column's size (troop types change the weights, see below).
+- Once troop types unlock, pick one in the TROOP TYPE row before you drag.
 - Attackers beat defenders one for one, divided by the building's defence (towers 1.5×, HQ 1.3×). Towers and HQs shoot passing enemy troops. You win when the enemy has no buildings and no troops left.
 
 ## Requirements

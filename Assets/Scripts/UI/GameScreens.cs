@@ -34,7 +34,10 @@ namespace SiegeLines.UI
         public TroopKind SelectedKind { get; private set; }
         public bool KindBarVisible => kindBar != null && kindBar.gameObject.activeSelf;
         public static readonly string[] KindNames = { "Foot", "Runner", "Shield", "Ram" };
-        public const float DefaultBottomMargin = 0.16f, KindBarBottomMargin = 0.245f;
+        /// <summary>Map framing margin under the HUD; the two-row picker is laid out to fit inside it, so the map never shrinks.</summary>
+        public const float DefaultBottomMargin = 0.16f;
+        RectTransform sendBar, sendRow;
+        Text sendLabelText, kindLabelText;
 
         // "new!" card the first time a structure or troop kind shows up
         CanvasGroup unlockGroup;
@@ -86,10 +89,11 @@ namespace SiegeLines.UI
             timeText.rectTransform.Fill(74, 0, 12, 0);
 
             // send amount
-            var send = Ui.Rect("SendBar", Safe);
+            var send = sendBar = Ui.Rect("SendBar", Safe);
             send.Place(new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(980f, 200f), new Vector2(0.5f, 0f));
             var sendLabel = Ui.Label("SendLabel", send, "TROOPS PER SEND", Theme.Tiny, Theme.TextDim);
             sendLabel.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, 0f), new Vector2(980f, 50f), new Vector2(0.5f, 1f));
+            sendLabelText = sendLabel;
             var fr = GameConfig.SendFractions;
             var labels = new string[fr.Length];
             for (int i = 0; i < fr.Length; i++) labels[i] = Mathf.RoundToInt(fr[i] * 100) + "%";
@@ -104,6 +108,7 @@ namespace SiegeLines.UI
             kindBar.Place(new Vector2(0.5f, 0f), new Vector2(0f, 252f), new Vector2(980f, 190f), new Vector2(0.5f, 0f));
             var kindLabel = Ui.Label("KindLabel", kindBar, "TROOP TYPE", Theme.Tiny, Theme.TextDim);
             kindLabel.rectTransform.Place(new Vector2(0.5f, 1f), Vector2.zero, new Vector2(980f, 50f), new Vector2(0.5f, 1f));
+            kindLabelText = kindLabel;
             kindRow = Ui.Rect("KindChips", kindBar);
             kindRow.Place(new Vector2(0.5f, 1f), new Vector2(0f, -56f), new Vector2(860f, 130f), new Vector2(0.5f, 1f));
             for (int k = 0; k < kindButtons.Length; k++)
@@ -206,12 +211,11 @@ namespace SiegeLines.UI
                 bool on = Unlocks.HasKind(kindMask, (TroopKind)k);
                 kindButtons[k].gameObject.SetActive(on);
                 if (!on) continue;
-                ((RectTransform)kindButtons[k].transform).Place(new Vector2(0f, 0.5f), new Vector2(slot * (w + gap), 0f), new Vector2(w, 130f), new Vector2(0f, 0.5f));
+                ((RectTransform)kindButtons[k].transform).Place(new Vector2(0f, 0.5f), new Vector2(slot * (w + gap), 0f), new Vector2(w, 120f), new Vector2(0f, 0.5f));
                 slot++;
             }
             kindBar.gameObject.SetActive(visible > 1);
-            // the picker takes another strip at the bottom: pull the camera back so your own base isn't under it
-            Flow.Matches.Reframe(visible > 1 ? KindBarBottomMargin : DefaultBottomMargin);
+            LayoutBottomBars(visible > 1);
             PickKind(TroopKind.Infantry);
 
             introQueue.Clear();
@@ -222,6 +226,32 @@ namespace SiegeLines.UI
                 foreach (var b in m.Buildings) types.Add(b.Type);
                 introQueue.AddRange(Unlocks.PendingIntros(types, kindMask));
             }
+        }
+
+        /// <summary>
+        /// One picker: label over 130-high chips (the original HUD). Two pickers: no labels, 120-high rows
+        /// (troop type above troops per send), so both still fit in the strip the camera keeps free.
+        /// </summary>
+        void LayoutBottomBars(bool both)
+        {
+            if (sendRow == null) sendRow = (RectTransform)sendBar.Find("Send");
+            float chipH = both ? 120f : 130f;
+            sendLabelText.gameObject.SetActive(!both);
+            kindLabelText.gameObject.SetActive(false);
+            if (both)
+            {
+                sendBar.Place(new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(980f, chipH), new Vector2(0.5f, 0f));
+                sendRow.Place(new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860f, chipH));
+                kindBar.Place(new Vector2(0.5f, 0f), new Vector2(0f, 36f + chipH + 14f), new Vector2(980f, chipH), new Vector2(0.5f, 0f));
+                kindRow.Place(new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860f, chipH));
+            }
+            else
+            {
+                sendBar.Place(new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(980f, 200f), new Vector2(0.5f, 0f));
+                sendRow.Place(new Vector2(0.5f, 1f), new Vector2(0f, -58f), new Vector2(860f, chipH), new Vector2(0.5f, 1f));
+            }
+            foreach (RectTransform c in sendRow) c.sizeDelta = new Vector2(c.sizeDelta.x, chipH);
+            foreach (RectTransform c in kindRow) c.sizeDelta = new Vector2(c.sizeDelta.x, chipH);
         }
 
         public void PickKind(TroopKind kind)
