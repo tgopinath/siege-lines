@@ -127,7 +127,7 @@ namespace SiegeLines.Tests
             var v1 = new SaveData { version = 1, stars = "3321" };
             v1.coins = 0;
             SaveSystem.WriteRawForTests(JsonUtility.ToJson(v1));
-            Assert.AreEqual(2, SaveSystem.Data.version);
+            Assert.AreEqual(SaveData.CurrentVersion, SaveSystem.Data.version, "migrated all the way to the current layout");
             Assert.AreEqual(9 * 5, Wallet.Coins, "5 coins per star already earned");
             Assert.AreEqual(3, Progress.StarsFor(1));
             Assert.AreEqual("blue", Cosmetics.EquippedColor);
