@@ -34,6 +34,7 @@ namespace SiegeLines.UI
         public TroopKind SelectedKind { get; private set; }
         public bool KindBarVisible => kindBar != null && kindBar.gameObject.activeSelf;
         public static readonly string[] KindNames = { "Foot", "Runner", "Shield", "Ram" };
+        public const float DefaultBottomMargin = 0.16f, KindBarBottomMargin = 0.245f;
 
         // "new!" card the first time a structure or troop kind shows up
         CanvasGroup unlockGroup;
@@ -209,6 +210,8 @@ namespace SiegeLines.UI
                 slot++;
             }
             kindBar.gameObject.SetActive(visible > 1);
+            // the picker takes another strip at the bottom: pull the camera back so your own base isn't under it
+            Flow.Matches.Reframe(visible > 1 ? KindBarBottomMargin : DefaultBottomMargin);
             PickKind(TroopKind.Infantry);
 
             introQueue.Clear();

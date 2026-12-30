@@ -93,6 +93,15 @@ namespace SiegeLines.Gameplay
             if (!level.demo) Debug.Log($"[SiegeLines] Match started: {level.name} ({level.buildings.Count} buildings, {level.ai.Count} AI)");
         }
 
+        /// <summary>Fits the map between the HUD bars again (the HUD grows when the troop-type picker is shown).</summary>
+        public void Reframe(float bottomMargin)
+        {
+            var root = GameRoot.Instance;
+            if (root == null) return;
+            root.FrameMap(GameConfig.MapHalfWidth, GameConfig.MapHalfDepth + 0.3f, bottomMargin: bottomMargin);
+            if (Shake != null) Shake.SetRest();
+        }
+
         /// <summary>AI vs AI on a generated map, shown behind the menu. Restarts itself when it ends.</summary>
         public void StartAttract(int seed)
         {
