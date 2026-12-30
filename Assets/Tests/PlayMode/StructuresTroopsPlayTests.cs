@@ -224,6 +224,25 @@ namespace SiegeLines.Tests
             yield return Shot(360, 640, "units-card-360x640.png");
             yield return Shot(768, 1024, "units-card-768x1024.png");
             flow.Matches.Reframe(HudScreen.DefaultBottomMargin);
+
+            // the four troop kinds side by side, to check they read apart at phone size
+            var parade = new LevelData { name = "Parade", tier = 40 };
+            for (int i = 0; i < 4; i++)
+            {
+                parade.buildings.Add(new BuildingSpec(BuildingType.Barracks, -3.3f + i * 2.2f, -5.5f, Owners.Player, 40));
+                parade.buildings.Add(new BuildingSpec(BuildingType.Barracks, -3.3f + i * 2.2f, 1.5f, Owners.Neutral, 60));
+            }
+            parade.buildings.Add(new BuildingSpec(BuildingType.Headquarters, 0f, 6.5f, 2, 20));
+            for (int f = 0; f < Unlocks.FeatureCount; f++) Unlocks.MarkSeen((Feature)f);
+            flow.Play(parade, tutorial: false);
+            var pm = flow.Matches.Match;
+            for (int i = 0; i < 4; i++) pm.SendCount(Owners.Player, i * 2, i * 2 + 1, 20, out _, (TroopKind)i);
+            yield return Wait(2.2f);
+            Time.timeScale = 0f;
+            yield return Shot(360, 640, "units-kinds-360x640.png");
+            yield return Shot(768, 1024, "units-kinds-768x1024.png");
+            for (int k = 0; k < TroopStats.KindCount; k++) Assert.Greater(flow.Matches.View.KindsDrawnLastFrame[k], 0, $"{(TroopKind)k} on screen");
+            Time.timeScale = 1f;
             Assert.Pass("screenshots written to Logs/units-*.png");
         }
     }

@@ -32,6 +32,15 @@ namespace SiegeLines.Gameplay
         const float SoldierScale = 0.22f;
         static readonly float[] KindScale = { 0.22f, 0.21f, 0.24f, 0.44f };
         static readonly Vector2[] RamFormation = { Vector2.zero };
+        // runners stream in single file; shield troops march as a wall, shoulder to shoulder
+        static readonly Vector2[] RunnerFormation =
+        {
+            new Vector2(0f, 0f), new Vector2(0f, -0.15f), new Vector2(0f, -0.3f), new Vector2(0f, -0.45f), new Vector2(0f, -0.6f),
+        };
+        static readonly Vector2[] ShieldFormation =
+        {
+            new Vector2(0f, 0f), new Vector2(-0.13f, 0f), new Vector2(0.13f, 0f), new Vector2(-0.26f, 0f), new Vector2(0.26f, 0f),
+        };
         /// <summary>Soldiers (rams count as one each) drawn last frame, per troop kind (tests).</summary>
         public readonly int[] KindsDrawnLastFrame = new int[Kinds];
         static readonly Vector2[] Formation =
@@ -340,7 +349,8 @@ namespace SiegeLines.Gameplay
                 Quaternion rot = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
                 Vector2 c = s.Position;
                 int kind = (int)s.Kind;
-                var formation = s.Kind == TroopKind.Ram ? RamFormation : Formation;
+                var formation = s.Kind == TroopKind.Ram ? RamFormation : s.Kind == TroopKind.Runner ? RunnerFormation
+                              : s.Kind == TroopKind.Shield ? ShieldFormation : Formation;
                 float scale = KindScale[kind];
                 float bobSpeed = s.Kind == TroopKind.Runner ? 18f : s.Kind == TroopKind.Ram ? 6f : 11f;
                 int n = Mathf.Min(s.Count, formation.Length);
