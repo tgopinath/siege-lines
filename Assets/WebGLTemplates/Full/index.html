@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a1230">
+<title>{{{ PRODUCT_NAME }}}</title>
+<style>
+html,body{margin:0;height:100%;background:#0a1230;overflow:hidden;overscroll-behavior:none;touch-action:none;font-family:system-ui,sans-serif;color:#fff}
+#stage{position:fixed;inset:0;display:grid;place-items:center}
+/* Portrait phone game: full screen on phones, a centred 9:16 column on wide screens. */
+#frame{position:relative;width:min(100vw,calc(100dvh * 9 / 16));height:100dvh}
+canvas{display:block;width:100%;height:100%;outline:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#load{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0a1230;text-align:center;padding:24px}
+#load b{font-size:28px}#bar{width:200px;height:8px;border-radius:9px;background:#ffffff22;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#4fc3ff;border-radius:9px}
+</style>
+</head>
+<body>
+<div id="stage"><div id="frame"><canvas id="unity-canvas" tabindex="-1"></canvas>
+<div id="load" role="status"><b>{{{ PRODUCT_NAME }}}</b><div id="bar"><i></i></div><span id="msg">Loading…</span></div></div></div>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+var fail=function(m){document.getElementById('msg').textContent='This game could not start here. '+m;};
+document.addEventListener('contextmenu',function(e){e.preventDefault();});
+createUnityInstance(document.getElementById('unity-canvas'),{
+  dataUrl:'Build/{{{ DATA_FILENAME }}}',frameworkUrl:'Build/{{{ FRAMEWORK_FILENAME }}}',codeUrl:'Build/{{{ CODE_FILENAME }}}',
+  streamingAssetsUrl:'StreamingAssets',companyName:'{{{ COMPANY_NAME }}}',productName:'{{{ PRODUCT_NAME }}}',productVersion:'{{{ PRODUCT_VERSION }}}',
+  devicePixelRatio:Math.min(window.devicePixelRatio||1,2),autoSyncPersistentDataPath:true,showBanner:function(m,t){if(t==='error')fail(m);}
+},function(p){document.querySelector('#bar i').style.width=(p*100)+'%';}).then(function(){document.getElementById('load').remove();}).catch(function(e){fail(e&&e.message||e);});
+</script>
+</body>
+</html>

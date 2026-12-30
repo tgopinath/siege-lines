@@ -331,8 +331,12 @@ namespace SiegeLines.Gameplay
             int key = DayKey(date);
             lock (dailyCache) if (dailyCache.ContainsKey(key)) return System.Threading.Tasks.Task.CompletedTask;
             if (dailyWarmup != null && !dailyWarmup.IsCompleted) return dailyWarmup;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return System.Threading.Tasks.Task.CompletedTask; // no threads in the browser: built when the challenge is opened
+#else
             dailyWarmup = System.Threading.Tasks.Task.Run(() => Daily(date));
             return dailyWarmup;
+#endif
         }
 
         public static bool DailyReady(DateTime date) { lock (dailyCache) return dailyCache.ContainsKey(DayKey(date)); }

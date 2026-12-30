@@ -65,13 +65,31 @@ namespace SiegeLines.Services
                 clip.SetData(data, 0);
                 clips[s] = clip;
             }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // Browsers have no worker threads for C#: render one track at a time after the first frames.
+            var pending = new[] { new TaskCompletionSource<float[]>(), new TaskCompletionSource<float[]>() };
+            renders = new[] { pending[0].Task, pending[1].Task };
+            StartCoroutine(RenderMusicOnMainThread(pending));
+#else
             renders = new[]
             {
                 Task.Run(() => MusicBank.Render(MusicBank.Track.Menu)),
                 Task.Run(() => MusicBank.Render(MusicBank.Track.Battle)),
             };
+#endif
             GameEvents.SettingsChanged += OnSettingsChanged;
         }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        static System.Collections.IEnumerator RenderMusicOnMainThread(TaskCompletionSource<float[]>[] pending)
+        {
+            yield return null;
+            yield return null;
+            pending[0].SetResult(MusicBank.Render(MusicBank.Track.Menu));
+            yield return null;
+            pending[1].SetResult(MusicBank.Render(MusicBank.Track.Battle));
+        }
+#endif
 
         void Start()
         {
@@ -270,7 +288,9 @@ namespace SiegeLines.Services
         {
             if (!Settings.Vibration) return;
             Pulses++;
+#if !UNITY_WEBGL
             if (neverTrue) Handheld.Vibrate();
+#endif
             Vibrate(ms, amplitude);
         }
 
