@@ -1,0 +1,7 @@
+node_modules/
+# full copies of the shared gopinath-apps rules: generated, never committed
+firestore.rules
+firestore.live-backup.rules
+firestore.test.rules
+.firebaserc
+*-debug.log

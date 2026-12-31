@@ -205,6 +205,62 @@ namespace SiegeLines.UI
             return Mathf.Min(Mathf.Min(arc, stem), dot);
         });
 
+        /// <summary>Left arrow (back).</summary>
+        public static Sprite Back() => Raster("i_back", I, p =>
+            Mathf.Min(Segment(p, new Vector2(40, 64), new Vector2(96, 64), 10),
+                      Mathf.Min(Segment(p, new Vector2(40, 64), new Vector2(66, 90), 10), Segment(p, new Vector2(40, 64), new Vector2(66, 38), 10))));
+
+        /// <summary>Globe (online play).</summary>
+        public static Sprite Globe() => Raster("i_globe", I, p =>
+        {
+            float ring = Mathf.Abs((p - C).magnitude - 44f) - 6f;
+            float equator = Mathf.Max(Box(p, C, new Vector2(44, 4), 2), (p - C).magnitude - 44f);
+            Vector2 q = new Vector2((p.x - 64f) / 0.45f + 64f, p.y);
+            float meridian = Mathf.Max(Mathf.Abs((q - C).magnitude - 44f) - 9f, (p - C).magnitude - 44f);
+            float axis = Box(p, C, new Vector2(4, 44), 2);
+            return Mathf.Min(Mathf.Min(ring, equator), Mathf.Min(meridian, axis));
+        });
+
+        /// <summary>Banner crest (clans).</summary>
+        public static Sprite Crest() => Raster("i_crest", I, p =>
+        {
+            float top = Box(p, new Vector2(64, 82), new Vector2(40, 26), 6);
+            float point = Polygon(p, new[] { new Vector2(24, 62), new Vector2(104, 62), new Vector2(64, 14) }) - 3f;
+            float shield = Mathf.Min(top, point);
+            float star = Polygon(p, Star(new Vector2(64, 70), 22f, 9f, 5, 0f));
+            return Mathf.Max(shield, -star);
+        });
+
+        /// <summary>Two crossed swords (attack).</summary>
+        public static Sprite Swords() => Raster("i_swords", I, p =>
+        {
+            float a = Mathf.Min(Segment(p, new Vector2(30, 30), new Vector2(98, 104), 7), Segment(p, new Vector2(20, 50), new Vector2(50, 20), 6));
+            float b = Mathf.Min(Segment(p, new Vector2(98, 30), new Vector2(30, 104), 7), Segment(p, new Vector2(108, 50), new Vector2(78, 20), 6));
+            return Mathf.Min(a, b);
+        });
+
+        /// <summary>Castle wall (your base).</summary>
+        public static Sprite Castle() => Raster("i_castle", I, p =>
+        {
+            float wall = Box(p, new Vector2(64, 44), new Vector2(46, 26), 3);
+            float m1 = Box(p, new Vector2(26, 78), new Vector2(8, 10), 2);
+            float m2 = Box(p, new Vector2(52, 78), new Vector2(8, 10), 2);
+            float m3 = Box(p, new Vector2(78, 78), new Vector2(8, 10), 2);
+            float m4 = Box(p, new Vector2(102, 78), new Vector2(8, 10), 2);
+            float gate = Box(p, new Vector2(64, 32), new Vector2(12, 16), 10);
+            return Mathf.Max(Mathf.Min(Mathf.Min(wall, Mathf.Min(m1, m2)), Mathf.Min(m3, m4)), -gate);
+        });
+
+        /// <summary>Scroll with lines (defence log).</summary>
+        public static Sprite Scroll() => Raster("i_scroll", I, p =>
+        {
+            float page = Box(p, C, new Vector2(36, 46), 8);
+            float l1 = Box(p, new Vector2(64, 84), new Vector2(22, 4), 2);
+            float l2 = Box(p, new Vector2(64, 64), new Vector2(22, 4), 2);
+            float l3 = Box(p, new Vector2(64, 44), new Vector2(22, 4), 2);
+            return Mathf.Max(page, -Mathf.Min(l1, Mathf.Min(l2, l3)));
+        });
+
         public static Sprite Sword() => Raster("i_sword", I, p =>
         {
             float blade = Polygon(p, new[] { new Vector2(56, 44), new Vector2(72, 44), new Vector2(72, 102), new Vector2(64, 116), new Vector2(56, 102) }) - 1f;

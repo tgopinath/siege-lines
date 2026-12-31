@@ -1,13 +1,15 @@
 using System;
 using SiegeLines.Core;
+using System.Collections.Generic;
 using SiegeLines.Gameplay;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using Net = SiegeLines.Online;
 
 namespace SiegeLines.UI
 {
-    public enum FlowState { Splash, Menu, Levels, Shop, Trophies, Playing, Paused, Result }
+    public enum FlowState { Splash, Menu, Levels, Shop, Trophies, Playing, Paused, Result, Online }
 
     /// <summary>
     /// The app's screen flow: splash → menu (live AI battle behind it) → match with HUD →
@@ -36,6 +38,16 @@ namespace SiegeLines.UI
         public ResultScreen Result { get; private set; }
         public SettingsScreen SettingsPanel { get; private set; }
         public ConfirmDialog Confirm { get; private set; }
+
+        // online play (asynchronous attacks, clans, weekly tournament)
+        public OnlineHubScreen OnlineHub { get; private set; }
+        public OpponentScreen Opponent { get; private set; }
+        public BaseEditorScreen BaseEditor { get; private set; }
+        public DefenseLogScreen DefenseLogPanel { get; private set; }
+        public ClanScreen ClanPanel { get; private set; }
+        public TournamentScreen TournamentPanel { get; private set; }
+        public OnlineResultScreen OnlineResult { get; private set; }
+        UiScreen[] onlineScreens = new UiScreen[0];
 
         /// <summary>The level being played (kept so Restart can replay it).</summary>
         public LevelData CurrentLevel { get; private set; }
@@ -88,6 +100,14 @@ namespace SiegeLines.UI
             Result = AddScreen<ResultScreen>("Result");
             SettingsPanel = AddScreen<SettingsScreen>("Settings");
             DailyPanel = AddScreen<DailyRewardScreen>("DailyReward");
+            OnlineHub = AddScreen<OnlineHubScreen>("OnlineHub");
+            Opponent = AddScreen<OpponentScreen>("Opponent");
+            BaseEditor = AddScreen<BaseEditorScreen>("BaseEditor");
+            DefenseLogPanel = AddScreen<DefenseLogScreen>("DefenseLog");
+            ClanPanel = AddScreen<ClanScreen>("Clan");
+            TournamentPanel = AddScreen<TournamentScreen>("Tournament");
+            OnlineResult = AddScreen<OnlineResultScreen>("OnlineResult");
+            onlineScreens = new UiScreen[] { OnlineHub, Opponent, BaseEditor, DefenseLogPanel, ClanPanel, TournamentPanel, OnlineResult };
             Confirm = AddScreen<ConfirmDialog>("Confirm");
             Cosmetics.Apply();
             Achievements.Unlocked += i => ShowToast($"Trophy unlocked: {Achievements.All[i].Title}!");
@@ -184,6 +204,7 @@ namespace SiegeLines.UI
         {
             State = s;
             foreach (var h in hide) if (h != null) h.Hide();
+            foreach (var o in onlineScreens) if (o != show && s != FlowState.Paused) o.Hide();
             if (show != null) show.Show();
             if (Toast != null) Toast.transform.SetAsLastSibling(); // hints always sit above screens
             var audio = Services.AudioService.Instance;
@@ -191,7 +212,7 @@ namespace SiegeLines.UI
             {
                 switch (s)
                 {
-                    case FlowState.Splash: case FlowState.Menu: case FlowState.Levels:
+                    case FlowState.Splash: case FlowState.Menu: case FlowState.Levels: case FlowState.Online:
                         audio.Duck(false); audio.PlayMusic(Services.MusicBank.Track.Menu); break;
                     case FlowState.Playing: audio.Duck(false); audio.PlayMusic(Services.MusicBank.Track.Battle); break;
                     case FlowState.Paused: audio.Duck(true); break;
@@ -396,6 +417,7 @@ namespace SiegeLines.UI
 
         public void Restart()
         {
+            if (InOnlineBattle) { ShowToast("Online battles can't be restarted"); Resume(); return; }
             if (CurrentLevel == null) { PlayNext(); return; }
             Play(CurrentLevel, TutorialActive);
         }
@@ -414,8 +436,16 @@ namespace SiegeLines.UI
             Go(FlowState.Playing, null, Pause, SettingsPanel, Confirm);
         }
 
-        public void LeaveBattle() =>
+        public void LeaveBattle()
+        {
+            if (InOnlineBattle)
+            {
+                if (Matches.IsReplay) { ShowDefenseLog(); return; }
+                Ask("Give up the attack?", "It ends now and counts with what you have taken so far.", "Give up", () => SurrenderOnline());
+                return;
+            }
             Ask("Leave battle?", "This battle won't count.", "Leave", () => ShowMenu());
+        }
 
         public void OpenSettings() => SettingsPanel.Show();
 
@@ -429,6 +459,7 @@ namespace SiegeLines.UI
         void OnMatchFinished(Match m)
         {
             if (State != FlowState.Playing && State != FlowState.Paused) return;
+            if (InOnlineBattle) { OnOnlineFinished(); return; }
             if (TutorialActive && m.PlayerWon) Settings.TutorialDone = true;
             LastStars = 0; LastStarsImproved = false; LastCoins = 0; LastWeeklyPrize = 0;
             int lost = Matches.Stats != null ? Matches.Stats.Lost : 0;
@@ -475,6 +506,139 @@ namespace SiegeLines.UI
             Go(FlowState.Result, Result, Hud, Pause);
         }
 
+        // ───────────────────────────── online play ─────────────────────────────
+
+        /// <summary>Tests and screenshots swap in an in-memory store; the game uses Firestore over REST.</summary>
+        public static Net.IDocStore StoreOverride;
+        Net.OnlineService online;
+        public Net.OnlineService Online => online ?? (online = new Net.OnlineService(StoreOverride ?? new Net.FirestoreStore()));
+        /// <summary>Drops the connection (tests switch stores and players).</summary>
+        public void ResetOnline() { online = null; }
+        /// <summary>The join code of a closed clan created on this phone (shown to its leaders).</summary>
+        public string LastClanCode { get => PlayerPrefs.GetString("sl.clancode", ""); set { PlayerPrefs.SetString("sl.clancode", value ?? ""); PlayerPrefs.Save(); } }
+
+        Net.AttackTicket attackTicket;
+        Net.TourneyTicket runTicket;
+        Net.DefenseRecord watching;
+        public bool InOnlineBattle => Matches.Lockstep != null;
+        /// <summary>Result of the last online battle (tests and the result card).</summary>
+        public Net.BattleOutcome LastOnline { get; private set; }
+
+        /// <summary>Signs in (anonymous) and loads the profile once; later calls are free.</summary>
+        public async System.Threading.Tasks.Task ConnectOnline()
+        {
+            if (Online.Me != null) return;
+            await Online.Connect(Unlocks.PlayerTier);
+        }
+
+        void OnlinePage(UiScreen page)
+        {
+            resultTimer = -1f;
+            if (Matches.Match == null || !Matches.IsAttract) Matches.StartAttract(++attractSeed);
+            Go(FlowState.Online, page, Menu, Levels, Shop, Trophies, DailyPanel, Hud, Pause, Result, SettingsPanel, Confirm, Splash);
+        }
+
+        public void ShowOnline() => OnlinePage(OnlineHub);
+        public void ShowOpponent() => OnlinePage(Opponent);
+        public void ShowBaseEditor() => OnlinePage(BaseEditor);
+        public void ShowDefenseLog() => OnlinePage(DefenseLogPanel);
+        public void ShowClan() => OnlinePage(ClanPanel);
+        public void ShowTournament() => OnlinePage(TournamentPanel);
+
+        void PlayLockstep(Net.OnlineBattle battle, string name, string subtitle, IList<Net.BattleCommand> replay = null)
+        {
+            resultTimer = -1f;
+            battle.Level.name = name;
+            battle.Level.subtitle = subtitle;
+            CurrentLevel = battle.Level;
+            TutorialActive = false;
+            pendingResume = null;
+            ClearSnapshot();
+            Matches.StartLockstep(battle, replay);
+            Hud.KindMaskOverride = replay != null ? 1 : battle.AttackerKindMask;
+            Go(FlowState.Playing, Hud, Menu, Levels, Pause, Result, SettingsPanel, Confirm, Splash, Shop, Trophies, DailyPanel);
+            Hud.BindMatch(false);
+            Hud.KindMaskOverride = null;
+        }
+
+        /// <summary>Starts the attack the server just reserved (the up-front loss is already paid).</summary>
+        public void PlayOnlineAttack(Net.AttackTicket t)
+        {
+            attackTicket = t; runTicket = null; watching = null;
+            var battle = new Net.OnlineBattle(t.Defender.Layout, t.Defender.Tier, t.AttackerTier, t.Seed);
+            PlayLockstep(battle, "Attack on " + t.Defender.Name, $"{t.Defender.Trophies:N0} trophies · take the HQ!");
+        }
+
+        public void PlayTournamentRun(Net.TourneyTicket t)
+        {
+            runTicket = t; attackTicket = null; watching = null;
+            var battle = new Net.OnlineBattle(Net.TournamentWeek.Layout(t.Week), Net.TournamentWeek.DefenderTier, Online.Me.Tier, Net.TournamentWeek.BattleSeed(t.Week));
+            PlayLockstep(battle, "Tournament " + Net.TournamentWeek.IsoLabel(t.Week), $"Attempt {t.Attempt} of {Net.TournamentWeek.Attempts}");
+        }
+
+        /// <summary>Watches an attack on your base, rebuilt from its command log.</summary>
+        public void WatchReplay(Net.DefenseRecord r)
+        {
+            var layout = Net.DefenseLayout.Decode(r.Layout);
+            var cmds = Net.CommandLog.Decode(r.Commands);
+            if (layout == null || cmds == null) { ShowToast("This replay can't be read"); return; }
+            attackTicket = null; runTicket = null; watching = r;
+            var battle = Net.OnlineBattle.ForReplay(layout, r.DefenderTier, r.AttackerTier, r.Seed, r.Ticks);
+            PlayLockstep(battle, "Replay: " + r.AttackerName, "Watching an attack on your base", cmds);
+        }
+
+        void SurrenderOnline()
+        {
+            if (Matches.Lockstep == null) return;
+            Matches.Paused = false;
+            Go(FlowState.Playing, null, Pause, SettingsPanel, Confirm);
+            Matches.Lockstep.Surrender();
+        }
+
+        async void OnOnlineFinished()
+        {
+            var b = Matches.Lockstep;
+            var o = b.Outcome();
+            LastOnline = o;
+            Hud.OnMatchOver();
+            if (watching != null)
+            {
+                bool same = o.SameResult(new Net.BattleOutcome { stars = watching.Stars, destruction = watching.Destruction, ticks = watching.Ticks });
+                ShowOnlineResult("Replay over", o, same ? "Matches the attacker's result" : "Doesn't match the posted result", same, "Back to log", () => ShowDefenseLog());
+                return;
+            }
+            try
+            {
+                if (attackTicket != null)
+                {
+                    var t = attackTicket;
+                    attackTicket = null;
+                    int delta = await Online.FinishAttack(t, o, b.Commands);
+                    ShowOnlineResult(o.stars > 0 ? "Raid successful!" : "Raid failed", o, $"{delta:+#;-#;0} trophies  ·  now {Online.Me.Trophies:N0}", delta >= 0, "Find next", () => ShowOpponent());
+                }
+                else if (runTicket != null)
+                {
+                    var t = runTicket;
+                    runTicket = null;
+                    int score = await Online.FinishRun(t, o, b.Commands);
+                    bool best = score > t.PreviousBest;
+                    ShowOnlineResult($"Run {t.Attempt} of {Net.TournamentWeek.Attempts}", o, $"Score {score:N0}" + (best ? "  ·  new best!" : $"  ·  best {t.PreviousBest:N0}"), best,
+                                     "Tournament", () => ShowTournament());
+                }
+            }
+            catch (Exception e)
+            {
+                ShowOnlineResult("Couldn't post the result", o, OnlineErrors.Describe(e), false, "Online home", () => ShowOnline());
+            }
+        }
+
+        void ShowOnlineResult(string title, Net.BattleOutcome o, string change, bool good, string next, Action nextAction)
+        {
+            resultTimer = -1f;
+            OnlineResult.Present(title, o, change, good, next, nextAction);
+            Go(FlowState.Online, OnlineResult, Hud, Pause, Confirm);
+        }
+
         /// <summary>Android back button / Escape: always does the expected "go back" thing.</summary>
         public void Back()
         {
@@ -488,6 +652,9 @@ namespace SiegeLines.UI
                 case FlowState.Paused: Resume(); break;
                 case FlowState.Result: ShowMenu(); break;
                 case FlowState.Levels: case FlowState.Shop: case FlowState.Trophies: ShowMenu(); break;
+                case FlowState.Online:
+                    if (OnlineHub.IsShown) ShowMenu(); else ShowOnline();
+                    break;
                 case FlowState.Menu:
                     Ask("Quit Siege Lines?", "Your settings are saved.", "Quit", Application.Quit);
                     break;

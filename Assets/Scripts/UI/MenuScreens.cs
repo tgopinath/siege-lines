@@ -105,12 +105,13 @@ namespace SiegeLines.UI
             playSub = Ui.Label("PlaySub", block, "", Theme.Small, Theme.TextDim, bold: false);
             playSub.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(900f, 56f), new Vector2(0.5f, 1f));
 
-            // other ways to play
-            float w = (900f - 3 * 20f) / 4f;
+            // other ways to play (five tiles: levels, quick, daily, weekly, online)
+            const float modeGap = 14f;
+            float w = (900f - 4 * modeGap) / 5f;
             Button Mode(string name, string label, Sprite icon, Color c, System.Action a, int i)
             {
                 var b = Ui.Button(name, block, "", c, a);
-                ((RectTransform)b.transform).Place(new Vector2(0f, 1f), new Vector2(i * (w + 20f), -310f), new Vector2(w, 190f), new Vector2(0f, 1f));
+                ((RectTransform)b.transform).Place(new Vector2(0f, 1f), new Vector2(i * (w + modeGap), -310f), new Vector2(w, 190f), new Vector2(0f, 1f));
                 var content = b.transform.Find("Content");
                 var ic = Ui.Image("Icon", content, icon, Theme.Text);
                 ic.preserveAspect = true;
@@ -119,7 +120,8 @@ namespace SiegeLines.UI
                 var l = content.Find("Label").GetComponent<Text>();
                 l.text = label;
                 l.fontSize = Theme.Small;
-                l.rectTransform.Place(new Vector2(0.5f, 0f), new Vector2(0f, 8f), new Vector2(w - 20f, 60f), new Vector2(0.5f, 0f));
+                l.resizeTextForBestFit = true; l.resizeTextMinSize = Theme.Tiny - 8; l.resizeTextMaxSize = Theme.Small;
+                l.rectTransform.Place(new Vector2(0.5f, 0f), new Vector2(0f, 8f), new Vector2(w - 12f, 60f), new Vector2(0.5f, 0f));
                 return b;
             }
             Mode("Levels", "Levels", UiSprites.Flag(), Theme.Secondary, () => Flow.ShowLevels(), 0);
@@ -128,6 +130,7 @@ namespace SiegeLines.UI
             dailyLabel = daily.transform.Find("Content/Label").GetComponent<Text>();
             var weekly = Mode("Weekly", "Weekly", UiSprites.Trophy(), Theme.Secondary, () => Flow.PlayWeekly(), 3);
             weeklyLabel = weekly.transform.Find("Content/Label").GetComponent<Text>();
+            Mode("Online", "Online", UiSprites.Globe(), Theme.Primary, () => Flow.ShowOnline(), 4);
 
             // bottom row: trophies, shop, how to play, settings
             float bw = (900f - 3 * 20f) / 4f;

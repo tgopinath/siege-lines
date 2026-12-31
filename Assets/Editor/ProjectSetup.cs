@@ -72,6 +72,9 @@ namespace SiegeLines.EditorTools
             PlayerSettings.SplashScreen.show = false;              // the game has its own animated splash
             PlayerSettings.SplashScreen.backgroundColor = new Color(0.07f, 0.10f, 0.19f);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64; // Play requires 64-bit; smaller APK
+            // online play talks to Firebase over HTTPS; plain HTTP only for the local emulator in development
+            PlayerSettings.Android.forceInternetPermission = true;
+            PlayerSettings.insecureHttpOption = InsecureHttpOption.DevelopmentOnly;
             ApplyIcon();
 
             SetLegacyInputHandling();

@@ -34,6 +34,12 @@ namespace SiegeLines.UI
         public TroopKind SelectedKind { get; private set; }
         public bool KindBarVisible => kindBar != null && kindBar.gameObject.activeSelf;
         public static readonly string[] KindNames = { "Foot", "Runner", "Shield", "Ram" };
+        /// <summary>Online battles use the attacker's own unlocks (not the map's), replays none.</summary>
+        public int? KindMaskOverride;
+        Text onlineText;
+        int shownOnline = -1;
+        /// <summary>The online banner ("Destroyed 40% · ★☆☆ · 1:52 left"), empty outside online battles.</summary>
+        public string OnlineBanner => onlineText != null && onlineText.transform.parent.gameObject.activeSelf ? onlineText.text : "";
         /// <summary>Map framing margin under the HUD; the two-row picker is laid out to fit inside it, so the map never shrinks.</summary>
         public const float DefaultBottomMargin = 0.16f;
         RectTransform sendBar, sendRow;
@@ -78,6 +84,14 @@ namespace SiegeLines.UI
             pill.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, -116f), new Vector2(520f, 62f), new Vector2(0.5f, 1f));
             strengthText = Ui.Label("StrengthText", pill.transform, "", Theme.Tiny, Theme.Text);
             strengthText.rectTransform.Fill();
+
+            // online battles: destruction, stars and time left
+            var onlinePill = Ui.Panel("OnlinePill", Safe, new Color(0.45f, 0.08f, 0.08f, 0.6f), 26);
+            onlinePill.raycastTarget = false;
+            onlinePill.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(640f, 62f), new Vector2(0.5f, 1f));
+            onlineText = Ui.Label("OnlineText", onlinePill.transform, "", Theme.Tiny, Theme.Text);
+            onlineText.rectTransform.Fill();
+            onlinePill.gameObject.SetActive(false);
 
             // clock
             var clockBg = Ui.Panel("Clock", Safe, new Color(0f, 0f, 0f, 0.45f), 30);
@@ -165,7 +179,7 @@ namespace SiegeLines.UI
         /// <summary>Hooks the HUD to the match that just started (controls are rebuilt per match).</summary>
         public void BindMatch(bool tutorial)
         {
-            shownSeconds = shownMine = shownEnemy = -1;
+            shownSeconds = shownMine = shownEnemy = shownOnline = -1;
             if (boundControls != null) boundControls.Rejected -= OnRejected;
             boundControls = Flow.Matches.Controls;
             if (boundControls != null) boundControls.Rejected += OnRejected;
@@ -201,7 +215,7 @@ namespace SiegeLines.UI
             var m = Flow.Matches.Match;
             var level = Flow.CurrentLevel;
             int tier = level != null ? level.tier : 0;
-            kindMask = tutorial ? 1 : Unlocks.KindMask(Unlocks.PlayerTierFor(tier));
+            kindMask = tutorial ? 1 : KindMaskOverride ?? Unlocks.KindMask(Unlocks.PlayerTierFor(tier));
             int visible = 0;
             for (int k = 0; k < kindButtons.Length; k++) if (Unlocks.HasKind(kindMask, (TroopKind)k)) visible++;
             float gap = 18f, w = (860f - gap * (visible - 1)) / Mathf.Max(1, visible);
@@ -327,7 +341,21 @@ namespace SiegeLines.UI
                 if (unlockTime >= UnlockSeconds) NextUnlock();
             }
 
+            var lockstep = Flow.Matches.Lockstep;
+            onlineText.transform.parent.gameObject.SetActive(lockstep != null);
             int t = Mathf.FloorToInt(m.Elapsed);
+            if (lockstep != null)
+            {
+                // online: the clock counts down to the time limit
+                t = Mathf.Max(0, Mathf.CeilToInt((SiegeLines.Online.OnlineBattle.TickLimit - lockstep.Tick) * Match.Step));
+                int d = lockstep.Destruction, key = d * 100000 + t * 10 + (lockstep.HqTaken ? 1 : 0);
+                if (key != shownOnline)
+                {
+                    shownOnline = key;
+                    int stars = (d >= 50 ? 1 : 0) + (lockstep.HqTaken ? 1 : 0) + (d >= 100 ? 1 : 0);
+                    onlineText.text = (Flow.Matches.IsReplay ? "REPLAY · " : "") + $"Destroyed {d}%  ·  <color=#FFC32E>{new string('★', stars)}{new string('☆', 3 - stars)}</color>";
+                }
+            }
             if (t != shownSeconds) { shownSeconds = t; timeText.text = $"{t / 60}:{t % 60:00}"; } // strings only when they change
 
             int total = 0;

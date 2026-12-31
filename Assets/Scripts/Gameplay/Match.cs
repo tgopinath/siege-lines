@@ -7,6 +7,17 @@ namespace SiegeLines.Gameplay
 {
     public enum SendResult { Ok, NotYourBuilding, SameBuilding, OutOfRange, NoTroops, UnknownBuilding, MatchOver }
 
+    /// <summary>One command that changed a match: a send (with the exact count that left) or an upgrade.</summary>
+    public readonly struct MatchCommand
+    {
+        public enum Op : byte { Send = 0, Upgrade = 1 }
+        public readonly Op Kind;
+        public readonly int Owner, From, To, Count;
+        public readonly TroopKind Troops;
+        public MatchCommand(Op kind, int owner, int from, int to, int count, TroopKind troops)
+        { Kind = kind; Owner = owner; From = from; To = to; Count = count; Troops = troops; }
+    }
+
     /// <summary>
     /// The whole match simulation: production, marching squads, tower fire, combat and the
     /// win/lose rules. Deterministic for a given sequence of Tick/Send calls, and free of
@@ -22,6 +33,8 @@ namespace SiegeLines.Gameplay
         public readonly LevelData Level;
 
         public float Elapsed { get; private set; }
+        /// <summary>No more commands (an online battle hit its time limit or the attacker gave up).</summary>
+        public bool Locked { get; internal set; }
         public bool Ended { get; private set; }
         /// <summary>Owner that won, or 0 while the match is running.</summary>
         public int Winner { get; private set; }
@@ -34,6 +47,13 @@ namespace SiegeLines.Gameplay
         public event Action<Building, int> Captured;           // building, previous owner
         public event Action<Building, Squad> SquadArrived;      // building, arriving squad (before it is pooled)
         public event Action<Building> Upgraded;
+
+        /// <summary>
+        /// Every command that went through (sends with the exact troop count, upgrades), from any side.
+        /// Online battles record the player's ones with the sim step they happened before, so the
+        /// battle can be replayed and re-checked on another phone.
+        /// </summary>
+        public event Action<MatchCommand> CommandApplied;
 
         readonly List<SendOrder> orders = new List<SendOrder>();
         readonly Pool<Squad> squadPool = new Pool<Squad>(() => new Squad(), s => s.Reset(), 256);
@@ -74,7 +94,7 @@ namespace SiegeLines.Gameplay
         /// <summary>Checks a send without changing anything.</summary>
         public SendResult CanSend(int owner, int fromId, int toId)
         {
-            if (Ended) return SendResult.MatchOver;
+            if (Ended || Locked) return SendResult.MatchOver;
             var from = Get(fromId); var to = Get(toId);
             if (from == null || to == null) return SendResult.UnknownBuilding;
             if (from.Owner != owner) return SendResult.NotYourBuilding;
@@ -108,6 +128,7 @@ namespace SiegeLines.Gameplay
             o.Owner = owner; o.FromId = fromId; o.ToId = toId; o.Remaining = sent; o.Timer = 0f; o.Emitted = 0;
             o.Kind = (TroopKind)Mathf.Clamp((int)kind, 0, TroopStats.KindCount - 1);
             orders.Add(o);
+            CommandApplied?.Invoke(new MatchCommand(MatchCommand.Op.Send, owner, fromId, toId, sent, o.Kind));
             if (!Level.demo) GameEvents.RaiseTroopsSent(owner);
             return SendResult.Ok;
         }
@@ -117,11 +138,12 @@ namespace SiegeLines.Gameplay
         /// <summary>Spends garrison troops to raise the building one level.</summary>
         public bool Upgrade(int owner, int id)
         {
-            if (Ended) return false;
+            if (Ended || Locked) return false;
             var b = Get(id);
             if (b == null || b.Owner != owner || !b.CanUpgrade) return false;
             b.AddTroops(-b.UpgradeCost);
             b.Level++;
+            CommandApplied?.Invoke(new MatchCommand(MatchCommand.Op.Upgrade, owner, id, id, 0, TroopKind.Infantry));
             Upgraded?.Invoke(b);
             return true;
         }

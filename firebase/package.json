@@ -1,0 +1,19 @@
+{
+  "name": "siege-lines-firebase",
+  "private": true,
+  "type": "module",
+  "description": "Firestore rules (sl_ block of the shared gopinath-apps rules) and their emulator tests.",
+  "scripts": {
+    "rules:test-file": "node scripts/test-rules-file.mjs",
+    "test:rules": "node scripts/test-rules-file.mjs && sh -c 'if [ -d \"$HOME/.local/jdk-21/Contents/Home\" ]; then export JAVA_HOME=\"$HOME/.local/jdk-21/Contents/Home\" PATH=\"$HOME/.local/jdk-21/Contents/Home/bin:$PATH\"; fi; firebase emulators:exec --config firebase.test.json --only firestore,auth --project demo-siege-lines \"node --test tests/*.test.mjs\"'",
+    "test:merged": "sh -c 'if [ -d \"$HOME/.local/jdk-21/Contents/Home\" ]; then export JAVA_HOME=\"$HOME/.local/jdk-21/Contents/Home\" PATH=\"$HOME/.local/jdk-21/Contents/Home/bin:$PATH\"; fi; SL_RULES=firestore.rules firebase emulators:exec --only firestore,auth --project demo-siege-lines \"node --test tests/*.test.mjs\"'",
+    "rules:merge": "node scripts/merge-rules.mjs",
+    "deploy:rules": "node scripts/merge-rules.mjs && npm run test:merged && firebase deploy --only firestore:rules --project gopinath-apps",
+    "test:unity-rest": "node scripts/test-rules-file.mjs && sh -c 'if [ -d \"$HOME/.local/jdk-21/Contents/Home\" ]; then export JAVA_HOME=\"$HOME/.local/jdk-21/Contents/Home\" PATH=\"$HOME/.local/jdk-21/Contents/Home/bin:$PATH\"; fi; SL_EMULATOR=1 firebase emulators:exec --config firebase.test.json --only firestore,auth --project demo-siege-lines \"../Tools/unity.sh rest\"'"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^15.38.1"
+  }
+}

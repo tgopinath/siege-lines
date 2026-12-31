@@ -1,0 +1,304 @@
+    // ── SIEGE LINES (begin) — Siege Lines online play (tgopinath/siege-lines), sl_ collections.
+    // No server code: every integrity rule is here. The Unity client talks REST.
+    // • sl_players / sl_layouts: owner-only writes. Trophies may only move in a batch that
+    //   creates, finishes or applies one attack, by exactly that attack's Elo delta.
+    // • sl_attacks: id = attacker_defender_layoutVersion, so one attack per layout version;
+    //   created "live" with the no-star loss paid up front, finished once within 15 minutes;
+    //   a new attack at most every 20 s. The Elo delta is checked against the formula.
+    // • Clans: ≤ 30 members, member count and trophy sum move in the same batch as the
+    //   membership doc; closed clans need a code doc that can be read by id but not listed.
+    // • Tournament: entries/runs only for the current week (worked out from request.time),
+    //   3 runs, best = max of finished runs.
+    function slIn() { return request.auth != null; }
+    function slUid() { return request.auth.uid; }
+    function slPlayer(uid) { return /databases/$(database)/documents/sl_players/$(uid); }
+    function slLayout(uid) { return /databases/$(database)/documents/sl_layouts/$(uid); }
+    function slAttack(id) { return /databases/$(database)/documents/sl_attacks/$(id); }
+    function slClan(id) { return /databases/$(database)/documents/sl_clans/$(id); }
+    function slMember(clan, uid) { return /databases/$(database)/documents/sl_clans/$(clan)/members/$(uid); }
+    function slCode(code) { return /databases/$(database)/documents/sl_clan_codes/$(code); }
+    function slEntry(week, uid) { return /databases/$(database)/documents/sl_tourney/$(week)/entries/$(uid); }
+    function slRun(week, rid) { return /databases/$(database)/documents/sl_tourney/$(week)/runs/$(rid); }
+    function slFloor0(v) { return v < 0 ? 0 : v; }
+    function slMax(a, b) { return a > b ? a : b; }
+    function slInt(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+    // Elo: expected score of the attacker; the delta must be K × (stars/3 − E) rounded (±0.51).
+    function slExpected(a, d) { return 1.0 / (1.0 + math.pow(10.0, (d - a) / 400.0)); }
+    function slEloOk(delta, a, d, stars) {
+      return slInt(delta, -32, 32) && math.abs(delta - 32.0 * (stars / 3.0 - slExpected(a, d))) <= 0.51;
+    }
+    function slWeek() { return 'w' + string(int(math.floor((request.time.toMillis() - 345600000) / 604800000))); }
+    function slChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // trophies may change only together with one attack: started, finished, or applied as a defence
+    function slTrophiesOk(uid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let startA = n.get('lastAttack', '') != o.get('lastAttack', '') && n.lastAttack != '';
+      let finishA = !startA && n.get('lastAttack', '') != '' && exists(slAttack(n.lastAttack))
+        && get(slAttack(n.lastAttack)).data.status == 'live' && getAfter(slAttack(n.lastAttack)).data.status == 'done';
+      let applyD = n.get('lastDefense', '') != o.get('lastDefense', '') && n.lastDefense != '';
+      return (n.trophies == o.trophies && !startA && !applyD)
+        || (startA && !applyD
+            && !exists(slAttack(n.lastAttack)) && getAfter(slAttack(n.lastAttack)).data.attacker == uid
+            && n.lastAttackAt == request.time
+            && (!('lastAttackAt' in o) || request.time > o.lastAttackAt + duration.value(20, 's'))
+            && n.trophies == slFloor0(o.trophies + getAfter(slAttack(n.lastAttack)).data.lossDelta))
+        || (finishA && !applyD
+            && n.trophies == slFloor0(o.trophies + getAfter(slAttack(n.lastAttack)).data.atkDelta - get(slAttack(n.lastAttack)).data.atkDelta))
+        || (applyD && !startA && slDefenseOk(uid, n, o));
+    }
+    function slDefenseOk(uid, n, o) {
+      let before = get(slAttack(n.lastDefense)).data;
+      let after = getAfter(slAttack(n.lastDefense)).data;
+      let stale = before.status == 'live' && request.time > before.createdAt + duration.value(15, 'm');
+      return before.defender == uid && before.applied == false && after.applied == true
+        && ((after.verified == true && before.status == 'done' && n.trophies == slFloor0(o.trophies + before.defDelta))
+            || (after.verified == false && n.trophies == o.trophies)
+            || (after.verified == false && stale && n.trophies == slFloor0(o.trophies + before.defDelta)));
+    }
+    function slClanIdOk(uid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return n.clanId == o.clanId
+        || (n.clanId == '' && (o.clanId == '' || !existsAfter(slMember(o.clanId, uid))))
+        || (o.clanId == '' && n.clanId is string && existsAfter(slMember(n.clanId, uid)));
+    }
+
+    match /sl_players/{uid} {
+      allow read: if slIn();
+      allow create: if slIn() && slUid() == uid
+        && request.resource.data.keys().hasOnly(['name', 'trophies', 'best', 'tier', 'clanId', 'lastAttack', 'lastDefense', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 24
+        && request.resource.data.trophies == 1000 && request.resource.data.best == 1000
+        && slInt(request.resource.data.tier, 1, 100)
+        && request.resource.data.clanId == '' && request.resource.data.lastAttack == '' && request.resource.data.lastDefense == ''
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if slIn() && slUid() == uid
+        && request.resource.data.keys().hasOnly(['name', 'trophies', 'best', 'tier', 'clanId', 'lastAttack', 'lastAttackAt', 'lastDefense', 'createdAt', 'updatedAt'])
+        && !slChanged().hasAny(['name', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && slInt(request.resource.data.tier, resource.data.tier, 100)
+        && request.resource.data.trophies is int
+        && request.resource.data.best == slMax(resource.data.best, request.resource.data.trophies)
+        && slTrophiesOk(uid) && slClanIdOk(uid);
+    }
+
+    match /sl_layouts/{uid} {
+      allow read: if slIn();
+      allow create, update: if slIn() && slUid() == uid && slLayoutOk(uid);
+    }
+    function slLayoutOk(uid) {
+      let n = request.resource.data;
+      let p = get(slPlayer(uid)).data;
+      let fresh = resource == null;
+      return n.keys().hasOnly(['owner', 'name', 'version', 'code', 'count', 'points', 'tier', 'trophies', 'updatedAt'])
+        && n.owner == uid && n.name == p.name && n.tier == p.tier && n.trophies == p.trophies
+        && n.code is string && n.code.size() >= 5 && n.code.size() <= 200 && n.code.matches('^[0-9,;-]+$')
+        && slInt(n.count, 3, 10) && n.code.split(';').size() == n.count
+        && slInt(n.points, 0, 60)
+        && n.updatedAt == request.time
+        && ((fresh && n.version == 1)
+            || (!fresh && n.version == resource.data.version + 1 && request.time > resource.data.updatedAt + duration.value(10, 's'))
+            || (!fresh && n.version == resource.data.version && n.code == resource.data.code));
+    }
+
+    match /sl_attacks/{id} {
+      allow read: if slIn() && (resource == null || resource.data.attacker == slUid() || resource.data.defender == slUid());
+      allow create: if slIn() && slAttackCreateOk(id);
+      allow update: if slIn() && (slAttackFinishOk(id) || slAttackApplyOk(id));
+    }
+    function slAttackCreateOk(id) {
+      let n = request.resource.data;
+      let l = get(slLayout(n.defender)).data;
+      let p = get(slPlayer(slUid())).data;
+      return n.keys().hasOnly(['attacker', 'attackerName', 'defender', 'layoutVersion', 'layout', 'defenderTier', 'attackerTier',
+                               'attackerTrophies', 'defenderTrophies', 'status', 'lossDelta', 'atkDelta', 'defDelta', 'stars',
+                               'destruction', 'ticks', 'hash', 'commands', 'applied', 'verified', 'createdAt'])
+        && n.attacker == slUid() && n.defender is string && n.defender != slUid()
+        && id == slUid() + '_' + n.defender + '_' + string(n.layoutVersion)
+        && n.layoutVersion == l.version && n.layout == l.code && n.defenderTier == l.tier && n.defenderTrophies == l.trophies
+        && n.attackerTrophies == p.trophies && n.attackerTier == p.tier && n.attackerName == p.name
+        && n.status == 'live' && slEloOk(n.lossDelta, n.attackerTrophies, n.defenderTrophies, 0)
+        && n.atkDelta == n.lossDelta && n.defDelta == -n.lossDelta
+        && n.stars == 0 && n.destruction == 0 && n.ticks == 0 && n.hash == '' && n.commands == ''
+        && n.applied == false && n.verified == false && n.createdAt == request.time
+        && getAfter(slPlayer(slUid())).data.lastAttack == id;
+    }
+    function slAttackFinishOk(id) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let floorStars = (n.destruction >= 50 ? 1 : 0) + (n.destruction == 100 ? 1 : 0);
+      return o.attacker == slUid() && o.status == 'live' && n.status == 'done'
+        && request.time < o.createdAt + duration.value(15, 'm')
+        && slChanged().hasOnly(['status', 'stars', 'destruction', 'ticks', 'hash', 'commands', 'atkDelta', 'defDelta', 'finishedAt'])
+        && slInt(n.stars, floorStars, floorStars + 1) && n.stars <= 3 && slInt(n.destruction, 0, 100) && slInt(n.ticks, 1, 4500)
+        && n.hash is string && n.hash.size() == 16 && n.commands is string && n.commands.size() <= 8000
+        && slEloOk(n.atkDelta, o.attackerTrophies, o.defenderTrophies, n.stars) && n.defDelta == -n.atkDelta
+        && n.finishedAt == request.time
+        && getAfter(slPlayer(slUid())).data.lastAttack == id;
+    }
+    function slAttackApplyOk(id) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return o.defender == slUid() && o.applied == false && n.applied == true && n.verified is bool
+        && (n.verified == false || o.status == 'done')
+        && slChanged().hasOnly(['applied', 'verified'])
+        && getAfter(slPlayer(slUid())).data.lastDefense == id;
+    }
+
+    // ── clans ──
+    function slRole(clan) {
+      return exists(slMember(clan, slUid())) ? get(slMember(clan, slUid())).data.role : '';
+    }
+    match /sl_clans/{clan} {
+      allow read: if slIn();
+      allow create: if slIn() && clan.matches('^[A-Z2-9]{10}$')
+        && request.resource.data.keys().hasOnly(['name', 'open', 'leader', 'memberCount', 'trophies', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 20
+        && request.resource.data.open is bool && request.resource.data.leader == slUid()
+        && request.resource.data.memberCount == 1
+        && request.resource.data.trophies == get(slPlayer(slUid())).data.best
+        && getAfter(slMember(clan, slUid())).data.role == 'leader'
+        && request.resource.data.createdAt == request.time;
+      allow update: if slIn() && (slClanJoinOk(clan) || slClanLeaveOk(clan) || slClanBestOk(clan) || slClanHandOverOk(clan));
+    }
+    function slClanJoinOk(clan) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return slChanged().hasOnly(['memberCount', 'trophies'])
+        && n.memberCount == o.memberCount + 1 && n.memberCount <= 30
+        && !exists(slMember(clan, slUid())) && existsAfter(slMember(clan, slUid()))
+        && n.trophies == o.trophies + getAfter(slMember(clan, slUid())).data.best;
+    }
+    function slClanLeaveOk(clan) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return slChanged().hasOnly(['memberCount', 'trophies', 'lastLeft'])
+        && n.memberCount == o.memberCount - 1 && n.lastLeft is string
+        && exists(slMember(clan, n.lastLeft)) && !existsAfter(slMember(clan, n.lastLeft))
+        && n.trophies == o.trophies - get(slMember(clan, n.lastLeft)).data.best;
+    }
+    function slClanBestOk(clan) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return slChanged().hasOnly(['trophies']) && exists(slMember(clan, slUid()))
+        && n.trophies == o.trophies + getAfter(slMember(clan, slUid())).data.best - get(slMember(clan, slUid())).data.best;
+    }
+    function slClanHandOverOk(clan) {
+      let n = request.resource.data;
+      return slChanged().hasOnly(['leader']) && resource.data.leader == slUid() && n.leader != slUid()
+        && getAfter(slMember(clan, n.leader)).data.role == 'leader' && getAfter(slMember(clan, slUid())).data.role == 'co';
+    }
+
+    match /sl_clans/{clan}/members/{mid} {
+      allow read: if slIn();
+      allow create: if slIn() && mid == slUid() && slMemberCreateOk(clan);
+      allow update: if slIn() && slMemberUpdateOk(clan, mid);
+      allow delete: if slIn() && slMemberDeleteOk(clan, mid);
+    }
+    function slMemberCreateOk(clan) {
+      let n = request.resource.data;
+      let p = get(slPlayer(slUid())).data;
+      return n.keys().hasOnly(['name', 'role', 'best', 'code', 'joinedAt'])
+        && n.name == p.name && n.best == p.best && n.joinedAt == request.time && n.code is string
+        && p.clanId == '' && getAfter(slPlayer(slUid())).data.clanId == clan
+        && ((n.role == 'leader' && !exists(slClan(clan)) && getAfter(slClan(clan)).data.leader == slUid())
+            || (n.role == 'member' && exists(slClan(clan))
+                && getAfter(slClan(clan)).data.memberCount == get(slClan(clan)).data.memberCount + 1
+                && (get(slClan(clan)).data.open == true
+                    || (n.code.size() == 6 && exists(slCode(n.code)) && get(slCode(n.code)).data.clanId == clan))));
+    }
+    function slMemberUpdateOk(clan, mid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let ch = slChanged();
+      let after = getAfter(slClan(clan)).data;
+      return (mid == slUid() && ch.hasOnly(['best', 'lastEmoteAt'])
+              && n.best >= o.best && n.best <= get(slPlayer(slUid())).data.best
+              && (n.best == o.best || after.trophies == get(slClan(clan)).data.trophies + n.best - o.best)
+              && (!ch.hasAny(['lastEmoteAt']) || (n.lastEmoteAt == request.time
+                  && (!('lastEmoteAt' in o) || request.time > o.lastEmoteAt + duration.value(5, 's')))))
+        || (mid != slUid() && slRole(clan) == 'leader' && ch.hasOnly(['role'])
+              && n.role in ['co', 'member'] && o.role in ['co', 'member'])
+        || (mid != slUid() && slRole(clan) == 'leader' && ch.hasOnly(['role']) && n.role == 'leader'
+              && after.leader == mid && getAfter(slMember(clan, slUid())).data.role == 'co')
+        || (mid == slUid() && o.role == 'leader' && ch.hasOnly(['role']) && n.role == 'co'
+              && after.leader != slUid() && getAfter(slMember(clan, after.leader)).data.role == 'leader');
+    }
+    function slMemberDeleteOk(clan, mid) {
+      let o = resource.data;
+      let after = getAfter(slClan(clan)).data;
+      return after.get('lastLeft', '') == mid
+        && ((mid == slUid() && (o.role != 'leader' || get(slClan(clan)).data.memberCount == 1)
+             && getAfter(slPlayer(slUid())).data.clanId == '')
+            || (mid != slUid() && o.role != 'leader'
+                && (slRole(clan) == 'leader' || (slRole(clan) == 'co' && o.role == 'member'))));
+    }
+
+    match /sl_clans/{clan}/emotes/{eid} {
+      allow read: if slIn() && exists(slMember(clan, slUid()));
+      allow create: if slIn() && exists(slMember(clan, slUid()))
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'emote', 'at'])
+        && request.resource.data.uid == slUid() && eid.matches(slUid() + '_[0-9]{1,20}')
+        && request.resource.data.name == get(slPlayer(slUid())).data.name
+        && slInt(request.resource.data.emote, 0, 7) && request.resource.data.at == request.time
+        && getAfter(slMember(clan, slUid())).data.lastEmoteAt == request.time;
+    }
+
+    match /sl_clan_codes/{code} {
+      allow get: if slIn();
+      allow create: if slIn() && code.matches('^[A-Z2-9]{6}$')
+        && request.resource.data.keys().hasOnly(['clanId', 'by']) && request.resource.data.by == slUid()
+        && !exists(slClan(request.resource.data.clanId))
+        && getAfter(slClan(request.resource.data.clanId)).data.leader == slUid()
+        && getAfter(slClan(request.resource.data.clanId)).data.open == false;
+    }
+
+    // ── weekly tournament ──
+    match /sl_tourney/{week}/entries/{uid} {
+      allow read: if slIn();
+      allow create, update: if slIn() && uid == slUid() && week == slWeek() && slEntryOk(week, uid);
+    }
+    function slEntryOk(week, uid) {
+      let n = request.resource.data;
+      let fresh = resource == null;
+      let oAttempts = fresh ? 0 : resource.data.attempts;
+      let oBest = fresh ? 0 : resource.data.best;
+      return n.keys().hasOnly(['name', 'attempts', 'best', 'lastRun', 'updatedAt'])
+        && n.name == get(slPlayer(uid)).data.name && n.updatedAt == request.time
+        && ((n.attempts == oAttempts + 1 && n.attempts <= 3 && n.best == oBest
+             && !exists(slRun(week, uid + '_' + string(n.attempts))) && existsAfter(slRun(week, uid + '_' + string(n.attempts))))
+            || (!fresh && n.attempts == oAttempts && slInt(n.lastRun, 1, n.attempts)
+                && get(slRun(week, uid + '_' + string(n.lastRun))).data.status == 'live'
+                && getAfter(slRun(week, uid + '_' + string(n.lastRun))).data.status == 'done'
+                && n.best == slMax(oBest, getAfter(slRun(week, uid + '_' + string(n.lastRun))).data.score)));
+    }
+    match /sl_tourney/{week}/runs/{rid} {
+      allow read: if slIn();
+      allow create: if slIn() && week == slWeek()
+        && request.resource.data.keys().hasOnly(['uid', 'n', 'status', 'score', 'stars', 'destruction', 'ticks', 'hash', 'commands', 'createdAt'])
+        && request.resource.data.uid == slUid() && slInt(request.resource.data.n, 1, 3)
+        && rid == slUid() + '_' + string(request.resource.data.n)
+        && request.resource.data.status == 'live' && request.resource.data.score == 0 && request.resource.data.stars == 0
+        && request.resource.data.destruction == 0 && request.resource.data.ticks == 0
+        && request.resource.data.hash == '' && request.resource.data.commands == ''
+        && request.resource.data.createdAt == request.time
+        && getAfter(slEntry(week, slUid())).data.attempts == request.resource.data.n;
+      allow update: if slIn() && week == slWeek() && slRunFinishOk(week);
+    }
+    function slRunFinishOk(week) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let rest = n.score - n.stars * 1000 - n.destruction * 5;
+      let floorStars = (n.destruction >= 50 ? 1 : 0) + (n.destruction == 100 ? 1 : 0);
+      return o.uid == slUid() && o.status == 'live' && n.status == 'done'
+        && request.time < o.createdAt + duration.value(15, 'm')
+        && slChanged().hasOnly(['status', 'score', 'stars', 'destruction', 'ticks', 'hash', 'commands', 'finishedAt'])
+        && slInt(n.stars, floorStars, floorStars + 1) && n.stars <= 3 && slInt(n.destruction, 0, 100) && slInt(n.ticks, 1, 4500) && slInt(n.score, 0, 3549)
+        && rest >= 0 && rest <= 49
+        && n.hash is string && n.hash.size() == 16 && n.commands is string && n.commands.size() <= 8000
+        && n.finishedAt == request.time
+        && getAfter(slEntry(week, slUid())).data.lastRun == o.n;
+    }
+    // ── SIEGE LINES (end)

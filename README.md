@@ -17,6 +17,7 @@ You send troops from your bases along routes to capture neutral and enemy buildi
 | 9 | Performance | Done: campaign baked at build time, daily built in the background, zero garbage in the battle loop (sim and AI), routes prebuilt per level, adaptive quality tiers, 60/30 fps policy |
 | 10 | Testing and APK | Release-ready except the build: v1.0.0, app icon, 64-bit, store screenshots, release guide (`Docs/RELEASE.md`); 77 edit-mode + 66 play-mode tests pass. **The APK needs Unity's Android Build Support module** |
 | 11 | Structures and troop types | Three new structures (Ballista, Bastion, Beacon) and three troop types with skills (Runner, Shield, Ram), unlocked through the campaign, with intro cards, AI support, showcase levels 7/18/30, save v3 and a re-baked campaign; 99 edit-mode + 71 play-mode tests pass |
+| 12 | Online play (asynchronous) | Online battles against real players' bases with deterministic, re-verified replays and Elo trophies; clans (30 members, roles, fixed emotes, ranking); weekly tournament. Firebase over REST, sl_ rules with emulator tests; 119 edit-mode (+1 REST test against the emulators) + 79 play-mode + 20 rules tests pass. **Not deployed yet**: see `Docs/ONLINE.md` |
 
 ## Modes
 - **Campaign:** 100 levels in six worlds (Green Vale, Sunscorch Dunes, Frostpeak, Deepwood, Iron Works, Ember Rift). Levels 1–5 are hand-made in `Assets/Resources/Levels/*.json` and each teaches one idea. Levels 6–100 are generated from the level number, with more neutrals, more towers, and stronger and more numerous enemies (up to three). Every generated layout is simulated with a Hard AI playing your side, and kept only if it wins within 5 minutes; if no layout passes, the generator gives you a bigger head start. Levels unlock in order.
@@ -25,7 +26,7 @@ You send troops from your bases along routes to capture neutral and enemy buildi
 - **Quick battle:** a fresh generated map at the difficulty set in Settings.
 - **Weekly siege:** three maps that change every Monday (worked out from the date, so offline and the same for everyone), harder each stage and played in order. The first clear of each stage that week pays a coin prize (60 / 90 / 150), and clearing all three counts towards the Weekly Champion trophy.
 
-Not built: online play, clans and tournaments (no server).
+- **Online** (`Docs/ONLINE.md`): asynchronous, like base-raiding games. You publish a base (built to the same rules and a 60-point budget), **Find opponent** picks a real player's base near your trophies and you attack it; the defence is an AI holding their base. Battles are deterministic, so the defender's phone replays each attack and only verified results move their trophies (Elo, K = 32). **Defense log** with replays. **Clans**: create or join (open or by code), up to 30 members, leader / co-leader / member, clan trophies = sum of members' best, clan ranking, eight fixed emotes and no chat. **Weekly tournament**: the same seeded enemy base for everyone each ISO week, three attempts, best score on the weekly board.
 
 ## Structures and troop types
 New kinds open up as you climb the campaign. The first time each one shows up in a battle, a card explains it (the battle keeps running; tap **Got it** or wait).
@@ -48,7 +49,8 @@ New kinds open up as you climb the campaign. The first time each one shows up in
 - **Saves:** save file version 3 adds only which intro cards were seen. Unlocks come from the stars you already have, so an old save opens everything you've reached and shows those cards once. Saved battles from before keep resuming: their columns load as foot soldiers.
 
 ## Screens
-- **Menu:** Play (the first time, a short training battle; after that, the campaign from your next level), Levels, Quick battle, Daily, How to play, Settings. An AI-vs-AI battle plays behind it.
+- **Menu:** Play (the first time, a short training battle; after that, the campaign from your next level), Levels, Quick battle, Daily, Weekly, Online, How to play, Settings.
+- **Online:** trophies and clan, Find opponent (preview of their base, trophies at stake), My base (editor with budget and rule checks, publish), Defense log (checked/disputed, replays), Clan, Tournament (this week's base, attempts, board). An AI-vs-AI battle plays behind it.
 - **Levels:** world sections with level tiles showing stars, padlocks on locked levels (tapping one says what opens it), and the next level pulsing.
 - **In battle:** pause, a strength bar (each side's share of all troops), the battle clock, the troops-per-send picker (25/50/75/100 %), and a hint when a send fails.
 - **Pause:** resume, restart, settings, leave. **Result:** stats, next battle or try again, replay, home.
@@ -73,6 +75,8 @@ New kinds open up as you climb the campaign. The first time each one shows up in
   - `Tools/unity.sh test`: compile and run the edit-mode tests. Results go to `Logs/tests.xml`.
   - `Tools/unity.sh playtest`: boot the real game and drive it in play mode. Results go to `Logs/playtests.xml`, and rendered frames go to `Logs/phase2-gameplay.png`, `Logs/phase3-physics.png` and `Logs/ui-*.png` (one per screen).
   - `Tools/unity.sh apk`: build `Builds/Android/SiegeLines-<version>.apk`.
+  - `cd firebase && npm install && npm run test:rules`: Firestore rules tests in the emulator (Java 11+).
+  - `cd firebase && npm run test:unity-rest`: the game's REST client against the Auth + Firestore emulators.
 
 ## Release signing
 A build without signing settings uses the debug key. That's fine for installing on your own device, but Google Play won't accept it. For a Play build, set these environment variables (never commit them):
@@ -90,7 +94,9 @@ Assets/
   Scripts/AI/        enemy AI (Phase 2+)
   Scripts/UI/        screens built from code with uGUI (Phase 4)
   Scripts/Services/  ads, store, haptics, audio (Phases 6–8)
+  Scripts/Online/    online battles, replays, Firestore REST client, clans, tournament
   Tests/EditMode/    NUnit tests
+firebase/            sl_ Firestore rules block, emulator tests, merge/deploy scripts
 Tools/               command-line helpers
 Docs/                design notes
 ```
@@ -108,7 +114,8 @@ Docs/                design notes
 - **Scenery and weather.** `Scenery` places seeded props for each world, clear of buildings and routes, merged into one mesh (one draw call). `Weather` adds a particle system per world: snow, embers, sand or leaves.
 - **Saving.** `SaveSystem` writes one JSON file (`siegelines.save` in the app's private storage) with a SHA-256 checksum. Each write goes to a temp file that is then swapped in, and the previous good file becomes `siegelines.save.bak`. A damaged or edited main file falls back to the backup; if both are damaged, the game starts fresh without crashing. Saves happen shortly after any change and always when the app goes to the background or quits.
 - **Resume.** When the app closes mid-battle, the whole battle is saved: buildings, marching squads, half-sent orders, the clock, and the stats that decide stars. It is also saved every 10 seconds in case the app is killed. The next launch asks "Continue your battle?" and restores it paused. Tutorial battles aren't saved, and finished or abandoned battles are discarded.
-- **Offline.** The game makes no network calls. The unused Unity Analytics package was removed, so nothing is collected.
+- **Offline first.** Everything except the Online menu works offline. Online play signs in anonymously and talks to Firestore over HTTPS REST (`Scripts/Online/`); nothing else makes network calls and no analytics are collected. The unused Unity Analytics package was removed.
+- **Online.** `OnlineBattle` runs online attacks in lockstep (AI and sim on the same fixed step, commands stamped with their step, a portable PRNG), so an attack replays bit-for-bit from its command log. `OnlineService` does profiles, matchmaking, attacks, defence checks, clans and the tournament over an `IDocStore` (Firestore REST or in memory). The rules block is `firebase/sl.rules`; see `Docs/ONLINE.md` for the data layout, rules and anti-cheat limits.
 - **Economy.** Coins come from playing: wins (more for stars and first clears), the daily challenge, the 7-day login calendar and trophies. They're spent only on looks: team colours and helmets. Nothing for sale changes how a battle plays.
 - **Ads.** v1.0 has none. The opt-in rewarded spots (double coins, double login reward) talk to `IRewardedAds`, whose default `NoRewardedAds` is never ready, so no ad button appears anywhere. Tests plug in `SimulatedRewardedAds` to exercise the flow. Unity Purchasing and Services were removed too.
 - **Performance.** All 100 campaign levels are baked at build time (`Tools/unity.sh bake`, also run by every build) into `Resources/Levels/campaign_baked.json`, so opening a level costs ~3 ms instead of running fairness simulations on the phone. A test fails if the bake goes stale. Today's daily challenge is built on a worker thread while you're on the menu. The battle loop allocates nothing: pooled squads and orders, cached routes, a reused sort comparer, and HUD text that only changes when its numbers do. `PerformanceGovernor` runs battles at 60 fps and menus at 30 fps to save battery. If a battle can't hold ~45 fps it steps down: hard shadows, then no shadows and lighter weather, then 75% resolution. The tier is remembered per device.

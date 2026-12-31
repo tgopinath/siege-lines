@@ -19,7 +19,7 @@ namespace SiegeLines.AI
         public int KindMask { get; set; } = 1;
 
         readonly Match match;
-        readonly System.Random rng;
+        readonly SiegeLines.Online.IRandomSource rng;
         readonly Profile p;
         float timer;
         int idleThinks;
@@ -69,11 +69,18 @@ namespace SiegeLines.AI
         }
 
         public AiController(Match match, int owner, Difficulty difficulty, int seed)
+            : this(match, owner, difficulty, new SiegeLines.Online.SystemRandomSource(seed * 7919 + owner * 31)) { }
+
+        /// <summary>
+        /// With an explicit random stream. Online battles pass a <see cref="SiegeLines.Online.DetRandom"/>
+        /// so the defence replays identically on the defender's phone.
+        /// </summary>
+        public AiController(Match match, int owner, Difficulty difficulty, SiegeLines.Online.IRandomSource random)
         {
             this.match = match;
             Owner = owner;
             Difficulty = difficulty;
-            rng = new System.Random(seed * 7919 + owner * 31);
+            rng = random ?? throw new System.ArgumentNullException(nameof(random));
             p = For(difficulty);
             KindMask = Unlocks.KindMask(match.Level.tier);
             timer = p.interval * 0.75f; // a short grace period at the start
