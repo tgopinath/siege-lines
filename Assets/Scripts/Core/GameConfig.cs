@@ -119,9 +119,9 @@ namespace SiegeLines.Core
 
     public static class GameConfig
     {
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
         /// <summary>Android versionCode: bump for every Play upload.</summary>
-        public const int VersionCode = 2;
+        public const int VersionCode = 3;
         public const int CampaignLevelCount = 100;
         public const int MaxBuildingLevel = 3;
 
