@@ -207,7 +207,9 @@ namespace SiegeLines.UI
     {
         protected override bool PopIn => true;
         Action<int> diff, send, range;
-        Button sound, music, vibration;
+        Button sound, music, vibration, language;
+
+        void ShowLanguage() => Baniantree.LangPicker.ShowName(language.GetComponentInChildren<Text>());
 
         static void Paint(Button b, bool on, string label)
         {
@@ -221,7 +223,7 @@ namespace SiegeLines.UI
             Root.Find("Scrim").gameObject.AddComponent<UiAction>().Action = Hide;
 
             var panel = Ui.Panel("Panel", Safe);
-            panel.rectTransform.Place(new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 1640f));
+            panel.rectTransform.Place(new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 1800f));
             var p = panel.rectTransform;
 
             var title = Ui.Label("Title", p, "Settings", Theme.H1);
@@ -272,6 +274,10 @@ namespace SiegeLines.UI
             }, UiSprites.Question(), Theme.Body);
             ((RectTransform)tut.transform).Place(new Vector2(0.5f, 1f), new Vector2(0f, -1120f), new Vector2(w, 140f), new Vector2(0.5f, 1f));
 
+            language = Ui.Button("Language", p, "", Theme.Secondary, () => Baniantree.LangPicker.Open(Root, Theme.Primary, null, ShowLanguage), fontSize: Theme.Body);
+            ((RectTransform)language.transform).Place(new Vector2(0.5f, 1f), new Vector2(0f, -1290f), new Vector2(w, 140f), new Vector2(0.5f, 1f));
+            ShowLanguage();
+
             var reset = Ui.Button("ResetAll", p, "Reset everything", Theme.Neutral, () =>
                 Flow.Ask("Reset everything?", "Settings, tutorial and battle count go back to a fresh install.", "Reset", () =>
                 {
@@ -280,7 +286,7 @@ namespace SiegeLines.UI
                     if (Flow.Menu != null) Flow.Menu.Refresh();
                     Flow.ShowToast("Everything was reset");
                 }), UiSprites.Restart(), Theme.Body);
-            ((RectTransform)reset.transform).Place(new Vector2(0.5f, 1f), new Vector2(0f, -1290f), new Vector2(w, 140f), new Vector2(0.5f, 1f));
+            ((RectTransform)reset.transform).Place(new Vector2(0.5f, 1f), new Vector2(0f, -1460f), new Vector2(w, 140f), new Vector2(0.5f, 1f));
 
             var ver = Ui.Label("Version", p, $"Siege Lines v{GameConfig.Version}", Theme.Tiny, Theme.TextDim, bold: false, shadow: false);
             ver.rectTransform.Place(new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(w, 50f), new Vector2(0.5f, 0f));

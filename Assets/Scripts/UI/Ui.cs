@@ -113,7 +113,7 @@ namespace SiegeLines.UI
                                  TextAnchor align = TextAnchor.MiddleCenter, bool bold = true, bool shadow = true)
         {
             var rt = Rect(name, parent);
-            var t = rt.gameObject.AddComponent<Text>();
+            var t = rt.gameObject.AddComponent<Baniantree.LangText>();
             t.font = Theme.Font;
             t.text = text;
             t.fontSize = size;

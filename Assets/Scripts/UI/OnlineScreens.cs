@@ -116,6 +116,7 @@ namespace SiegeLines.UI
             var text = Ui.Label("Text", bg.transform, "", Theme.Body, Theme.Text, TextAnchor.MiddleLeft, bold: false, shadow: false);
             text.rectTransform.Fill(30, 0, 30, 0);
             text.supportRichText = false;
+            ((Baniantree.LangText)text).Fixed = "en"; // what the player types stays as typed
             var ph = Ui.Label("Placeholder", bg.transform, placeholder, Theme.Body, new Color(1f, 1f, 1f, 0.4f), TextAnchor.MiddleLeft, bold: false, shadow: false);
             ph.rectTransform.Fill(30, 0, 30, 0);
             field.textComponent = text; field.placeholder = ph; field.characterLimit = limit; field.targetGraphic = bg;
